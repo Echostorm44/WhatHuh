@@ -211,40 +211,31 @@ public partial class MainWindow : Window
                 LlmModel = llmModel
             };
 
+            if (DependencyChecker.FindModelProblem(SelectedModel, language) is string problem)
+            {
+                StatusText.Text = problem;
+                return;
+            }
+
             // Check if we need to download models first
             if (!DependencyChecker.IsWhisperModelAvailable(AppRootPath, 
                 SelectedModel.FileName))
             {
-                StatusText.Text = $"Downloading {SelectedModel.DisplayName} model...";
                 ProgressBar.IsIndeterminate = false;
                 ProgressBar.Maximum = 1;
 
+                var doing = "";
+                var downloadStatus = new Progress<string>(msg => StatusText.Text = doing = msg);
                 var downloadProgress = new Progress<(long Downloaded, long Total)>(p =>
                 {
-                    var downloadedMb = p.Downloaded / 1024.0 / 1024.0;
-                    var totalMb = p.Total / 1024.0 / 1024.0;
-                    if (p.Total > 0)
-                    {
-                        ProgressBar.Value = (double)p.Downloaded / p.Total;
-                        StatusText.Text = $"Downloading {SelectedModel.DisplayName}: {downloadedMb:F1} / {totalMb:F0} MB";
-                    }
-                    else
-                    {
-                        StatusText.Text = $"Downloading {SelectedModel.DisplayName}: {downloadedMb:F1} MB";
-                    }
+                    ProgressBar.Value = (double)p.Downloaded / p.Total;
+                    StatusText.Text = $"{doing}: {p.Downloaded / 1024.0 / 1024.0:F1} / {p.Total / 1024.0 / 1024.0:F0} MB";
                 });
 
-                var success = await DependencyChecker.DownloadWhisperModelAsync(
-                    AppRootPath, SelectedModel.EnumType, SelectedModel.FileName, 
-                    SelectedModel.ExpectedSizeBytes, downloadProgress);
+                await DependencyChecker.DownloadModelAsync(AppRootPath, SelectedModel, 
+                    downloadStatus, downloadProgress, cancellationToken);
 
                 ProgressBar.Value = 0;
-
-                if (!success)
-                {
-                    StatusText.Text = $"Failed to download {SelectedModel.DisplayName} model";
-                    return;
-                }
             }
 
             if (options.UseVad && !DependencyChecker.IsSileroVadModelAvailable(

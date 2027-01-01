@@ -1,2 +1,7 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# The kernels' build checks a hash of their sources, so they keep the same line endings everywhere.
+src/WhatHuh.Speech/Kernels/** text eol=lf
+*.fatbin binary
+*.gz binary

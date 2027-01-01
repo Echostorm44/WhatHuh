@@ -17,7 +17,8 @@ WhatHuh comes from the frustration of there not being an easy way to get or crea
 - **Whole-Recording Transcription** - Cuts the audio at quiet moments, so no dialogue is skipped and repetition loops can't spread
 - **Word-Accurate Timing** - Subtitles start when the first word is spoken
 - **Readable Subtitles** - Never more than two lines at a time, split where the speaker pauses
-- **Voice Activity Detection (VAD)** - Silero VAD helps remove text Whisper makes up over silence
+- **Cohere Transcribe** - The most accurate choice, run by WhatHuh's own GPU code, with no Python or CUDA toolkit to install
+- **Voice Activity Detection (VAD)** - Silero VAD helps remove text the models make up over silence
 - **Multiple Whisper Backends** - Automatically uses CUDA, Vulkan, CoreML, OpenVINO, or CPU
 - **LLM Refinement** - Optional Ollama integration to clean up transcripts
 - **Optional Audio Filter** - FFmpeg noise reduction and normalization (`--audio-filter`)
@@ -43,7 +44,7 @@ WhatHuh comes from the frustration of there not being an easy way to get or crea
 | Option | Alias | Default | Description |
 |--------|-------|---------|-------------|
 | `--output` | `-o` | (input).srt | Output SRT file path |
-| `--model` | `-m` | base | Whisper model size |
+| `--model` | `-m` | base | Speech model (see below) |
 | `--language` | `-l` | auto | Language code or 'auto' for detection |
 | `--no-vad` | `-n` | false | Don't use voice detection to remove made-up text |
 | `--audio-filter` | | false | Filter noise from the audio first (usually less accurate) |
@@ -58,7 +59,7 @@ WhatHuh comes from the frustration of there not being an easy way to get or crea
 | `--all` | `-a` | Setup all dependencies |
 | `--ffmpeg` | `-f` | Check FFmpeg availability |
 | `--vad` | `-v` | Download Silero VAD model |
-| `--whisper` | `-w` | Download specified Whisper model |
+| `--whisper` | `-w` | Download specified speech model |
 | `--ollama` | | Check Ollama availability |
 
 ### Examples
@@ -67,7 +68,10 @@ WhatHuh comes from the frustration of there not being an easy way to get or crea
 # Transcribe a single file
 whathuh -t video.mp4
 
-# Use large-v3 model for best accuracy
+# Use Cohere Transcribe for best accuracy (NVIDIA RTX 30 series or newer)
+whathuh -t video.mp4 -m cohere
+
+# Use Whisper large-v3 on other hardware
 whathuh -t video.mp4 -m large-v3
 
 # English only, disable VAD
@@ -92,9 +96,9 @@ whathuh -s -w large-v3
 whathuh -i
 ```
 
-## Whisper Models
+## Speech Models
 
-This project uses OpenAI's Whisper model to create the subtitles. There are several model options:
+Models are downloaded automatically on first use. **Use Cohere if you have the GPU for it, and Large-v3 if you don't.**
 
 | Model | Description |
 |-------|-------------|
@@ -102,13 +106,23 @@ This project uses OpenAI's Whisper model to create the subtitles. There are seve
 | Base-en | Base with special English training |
 | Small | Better accuracy, more resources |
 | Medium | High accuracy, significant resources |
-| Large-v3 | Best accuracy, requires significant VRAM |
+| Large-v3 | The best of Whisper, 99 languages, requires significant VRAM |
+| Cohere | Best accuracy and word timing, 14 languages, NVIDIA RTX 30 series or newer on Windows |
+| Canary | English only, NVIDIA RTX 30 series or newer on Windows. Less accurate than Large-v3 |
 
-**Use Large v3 If You Can** - Models are downloaded automatically on first use.
+Words that differ from the official subtitles, on average over five TV episodes (official subtitles often shorten what's said, so none can reach zero):
+
+| Model | Words that differ |
+|-------|-------------------|
+| Cohere | 6.5% |
+| Large-v3 | 8.1% |
+| Canary | 10.6% |
+
+Cohere Transcribe 2 understands English, French, German, Italian, Spanish, Portuguese, Greek, Dutch, Polish, Arabic, Vietnamese, Chinese, Japanese and Korean. It needs about 5 GB of VRAM, and a 4.3 GB download from its maker.
 
 ## Runtime Selection
 
-Whisper.net automatically selects the best available runtime:
+For Whisper, Whisper.net automatically selects the best available runtime:
 
 1. **[CUDA](https://developer.nvidia.com/cuda-13-0-0-download-archive)** - NVidia GPUs with CUDA drivers
     Requires [CUDA](https://developer.nvidia.com/cuda-13-0-0-download-archive) 13.1 or later and updated NVIDIA drivers!
@@ -119,7 +133,7 @@ Whisper.net automatically selects the best available runtime:
 
 ## Voice Activity Detection
 
-Whisper hears the whole recording, in pieces of up to 28 seconds cut at quiet moments. Silero VAD then checks the result: stock phrases Whisper tends to make up, such as "Thank you.", are removed where no speech was detected. Other lines are always kept, because voice detection can miss quiet or shouted dialogue.
+The model hears the whole recording, in pieces of up to 28 seconds cut at quiet moments. Silero VAD then checks the result: stock phrases the models tend to make up, such as "Thank you.", are removed where no speech was detected. Other lines are always kept, because voice detection can miss quiet or shouted dialogue.
 
 ## LLM Refinement (Optional)
 
@@ -158,6 +172,8 @@ dotnet run --project src/WhatHuh.Cli -- --help
 ## Credits
 
 - [Whisper.net](https://github.com/sandrohanea/whisper.net) by Sandro Hanea
+- [Cohere Transcribe](https://huggingface.co/CohereLabs/cohere-transcribe-2.0) by Cohere Labs
+- [Canary-Qwen](https://huggingface.co/nvidia/canary-qwen-2.5b) by NVIDIA, with word timing from [Granite Speech](https://huggingface.co/ibm-granite/granite-speech-5.0-2b) by IBM
 - [Silero VAD](https://github.com/snakers4/silero-vad) by Silero Team
 - [Spectre.Console](https://spectreconsole.net/)
 - [AvaloniaUI](https://avaloniaui.net/)

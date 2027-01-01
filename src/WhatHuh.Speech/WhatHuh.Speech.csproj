@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="qwen-merges.txt.gz" LogicalName="qwen-merges.txt.gz" />
+    <EmbeddedResource Include="cohere-pieces.json.gz" LogicalName="cohere-pieces.json.gz" />
+    <EmbeddedResource Include="cohere-timing-pieces.json.gz" LogicalName="cohere-timing-pieces.json.gz" />
+  </ItemGroup>
+
+  <Import Project="Kernels/Kernels.targets" />
+
+</Project>

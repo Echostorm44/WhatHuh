@@ -1,4 +1,5 @@
 using NAudio.Wave;
+using NAudio.Wave.SampleProviders;
 using WhatHuh.Core.Models;
 
 namespace WhatHuh.Core.Services;
@@ -70,5 +71,46 @@ public static class AudioChunker
         }
 
         return chunks;
+    }
+
+    /// <summary>A piece of a recording as a 16 kHz WAV, which is what the speech models take.</summary>
+    public static async Task<MemoryStream> ExtractAsync(
+        string audioFilePath, float startSeconds, float endSeconds)
+    {
+        var memoryStream = new MemoryStream();
+
+        await using var fileStream = File.OpenRead(audioFilePath);
+        using var reader = new WaveFileReader(fileStream);
+
+        var sampleRate = reader.WaveFormat.SampleRate;
+        var blockAlign = reader.WaveFormat.BlockAlign;
+
+        var startPosition = (long)(startSeconds * sampleRate) * blockAlign;
+        var endPosition = (long)(endSeconds * sampleRate) * blockAlign;
+
+        // Align to block boundaries
+        startPosition = (startPosition / blockAlign) * blockAlign;
+        endPosition = (endPosition / blockAlign) * blockAlign;
+
+        reader.Position = startPosition;
+        var bytesToRead = (int)(endPosition - startPosition);
+
+        // Ensure we read complete blocks
+        bytesToRead = (bytesToRead / blockAlign) * blockAlign;
+        if (bytesToRead <= 0)
+        {
+            bytesToRead = blockAlign;
+        }
+
+        var buffer = new byte[bytesToRead];
+        var bytesRead = reader.Read(buffer, 0, bytesToRead);
+
+        var tempProvider = new RawSourceWaveStream(new MemoryStream(buffer, 0, bytesRead), reader.WaveFormat);
+        var resampler = new WdlResamplingSampleProvider(tempProvider.ToSampleProvider(), 16000);
+
+        WaveFileWriter.WriteWavFileToStream(memoryStream, resampler.ToWaveProvider16());
+        memoryStream.Position = 0;
+
+        return memoryStream;
     }
 }

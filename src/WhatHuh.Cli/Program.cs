@@ -32,7 +32,7 @@ public class Program
         
         var modelOption = new Option<string>("--model") 
         { 
-            Description = "Whisper model to use for transcription",
+            Description = "Speech model to use for transcription",
             DefaultValueFactory = _ => "base" 
         };
         modelOption.Aliases.Add("-m");
@@ -117,7 +117,7 @@ public class Program
         
         var whisperOption = new Option<string?>("--whisper") 
         { 
-            Description = "Download specified Whisper model"
+            Description = "Download specified speech model"
         };
         whisperOption.Aliases.Add("-w");
         
@@ -168,10 +168,11 @@ public class Program
     return """
         WhatHuh - Video Transcription Tool
         
-        A powerful CLI tool for transcribing video files to SRT subtitles using OpenAI's Whisper.
+        A powerful CLI tool for transcribing video files to SRT subtitles using Cohere
+        Transcribe, OpenAI's Whisper or NVIDIA's Canary.
         
         FEATURES:
-          • Automatic speech recognition with multiple Whisper model sizes
+          • Automatic speech recognition with Cohere Transcribe, many sizes of Whisper, or Canary
           • Voice Activity Detection (VAD) for improved accuracy
           • Optional LLM refinement via Ollama for better transcription quality
           • Batch processing of multiple files or entire directories
@@ -189,7 +190,7 @@ public class Program
         
         Options:
           -o, --output <path>     Output SRT file path (default: same as input)
-          -m, --model <model>     Whisper model (default: base)
+          -m, --model <model>     Speech model (default: base)
           -l, --language <lang>   Language code or 'auto' (default: auto)
           -n, --no-vad            Don't use voice detection to remove made-up text
           --audio-filter          Filter noise from the audio first (usually less accurate)
@@ -197,16 +198,18 @@ public class Program
           --llm-model <model>     LLM model for refinement (default: phi3:mini)
           -b, --beam-size <n>     Whisper beam size, slower above 1 (default: 1)
         
-        WHISPER MODELS:
+        SPEECH MODELS:
           base        ~142 MB   Fast, good for clear audio
           base-en     ~142 MB   English-only base model
           small       ~466 MB   Better accuracy, moderate speed
           small-en    ~466 MB   English-only small model
           medium      ~1.5 GB   High accuracy, slower
           medium-en   ~1.5 GB   English-only medium model
-          large-v1    ~2.9 GB   Best accuracy (original)
-          large-v2    ~2.9 GB   Best accuracy (improved)
-          large-v3    ~2.9 GB   Best accuracy (latest)
+          large-v1    ~2.9 GB   Large Whisper (original)
+          large-v2    ~2.9 GB   Large Whisper (improved)
+          large-v3    ~2.9 GB   Best of Whisper, 99 languages
+          cohere      ~4.3 GB   Most accurate, 14 languages, NVIDIA RTX 30 series or newer
+          canary      ~5.6 GB   English only, less accurate than large-v3, NVIDIA RTX 30 series or newer
         
         ══════════════════════════════════════════════════════════════════════════════
         SETUP COMMAND (-s, setup)
@@ -219,7 +222,7 @@ public class Program
           -a, --all               Setup all dependencies
           -f, --ffmpeg            Check FFmpeg availability
           -v, --vad               Download Silero VAD model
-          -w, --whisper <model>   Download specified Whisper model
+          -w, --whisper <model>   Download specified speech model
           --ollama                Check Ollama availability
         
         ══════════════════════════════════════════════════════════════════════════════
@@ -284,7 +287,10 @@ public class Program
     settingsTable.AddRow("Language", language);
     settingsTable.AddRow("VAD", noVad ? "[yellow]Disabled[/]" 
         : "[green]Enabled[/]");
-    settingsTable.AddRow("Beam Size", beamSize.ToString());
+    if (modelOpt.Engine == SpeechEngine.Whisper)
+    {
+        settingsTable.AddRow("Beam Size", beamSize.ToString());
+    }
     settingsTable.AddRow("LLM Refinement", refine ? 
         $"[green]Enabled[/] ({llmModel})" : "[grey]Disabled[/]");
     settingsTable.AddRow("Files", files.Count.ToString());
@@ -298,7 +304,12 @@ public class Program
 
     try
     {
-        // Check if we need to download the Whisper model first
+        if (DependencyChecker.FindModelProblem(options.Model, options.Language) is string problem)
+        {
+            throw new InvalidOperationException(problem);
+        }
+
+        // Check if we need to download the model first
         var whisperModelPath = DependencyChecker.GetWhisperModelPath(
             options.AppPath, options.Model.FileName);
         
@@ -313,35 +324,7 @@ public class Program
                     new SpinnerColumn())
                 .StartAsync(async ctx =>
                 {
-                    var task = ctx.AddTask($"[cyan]Downloading {options.Model.DisplayName}[/]");
-                    var expectedBytes = options.Model.ExpectedSizeBytes;
-                    task.MaxValue = expectedBytes > 0 ? expectedBytes : 100;
-                    task.IsIndeterminate = expectedBytes <= 0;
-                    
-                    var progress = new Progress<(long Downloaded, long Total)>(p =>
-                    {
-                        task.IsIndeterminate = false;
-                        task.Value = p.Downloaded;
-                        if (p.Total > 0)
-                        {
-                            task.MaxValue = p.Total;
-                        }
-                    });
-                    
-                    var success = await DependencyChecker.DownloadWhisperModelAsync(
-                        options.AppPath, 
-                        options.Model.EnumType, 
-                        options.Model.FileName,
-                        options.Model.ExpectedSizeBytes, 
-                        progress);
-                    
-                    if (!success)
-                    {
-                        throw new InvalidOperationException(
-                            $"Failed to download Whisper model: {options.Model.DisplayName}");
-                    }
-                    
-                    task.Value = task.MaxValue;
+                    await DownloadModelAsync(ctx, options.AppPath, options.Model, cancellationToken);
                 });
             
             AnsiConsole.MarkupLine($"[green]✓[/] Downloaded {options.Model.DisplayName}");
@@ -359,7 +342,7 @@ public class Program
             });
 
         AnsiConsole.MarkupLine("[green]✓[/] Pipeline initialized");
-        AnsiConsole.MarkupLine($"[grey]  Runtime: {WhatHuh.Core.Services.WhisperTranscriptionService.LoadedRuntime}[/]");
+        AnsiConsole.MarkupLine($"[grey]  Runtime: {pipeline.Runtime.EscapeMarkup()}[/]");
         AnsiConsole.WriteLine();
 
         foreach (var file in files)
@@ -423,6 +406,16 @@ public class Program
             }
             AnsiConsole.MarkupLine($"[grey]  Type: {ex.GetType().Name}[/]");
         }
+    }
+
+    private static async Task DownloadModelAsync(ProgressContext ctx, string appPath, WhisperModelOption model,
+        CancellationToken cancellationToken)
+    {
+        var task = ctx.AddTask($"[cyan]Downloading {model.DisplayName.EscapeMarkup()}[/]", maxValue: model.ExpectedSizeBytes);
+        var status = new Progress<string>(msg => task.Description = $"[cyan]{msg.EscapeMarkup()}[/]");
+        var progress = new Progress<(long Downloaded, long Total)>(p => task.Value = p.Downloaded);
+        await DependencyChecker.DownloadModelAsync(appPath, model, status, progress, cancellationToken);
+        task.Value = task.MaxValue;
     }
 
     private static async Task RunSetupAsync(bool ffmpeg, bool vad, string? whisper, 
@@ -490,7 +483,7 @@ public class Program
             if (DependencyChecker.IsWhisperModelAvailable(appPath, 
                 modelOpt.FileName))
             {
-                AnsiConsole.MarkupLine($"[green]✓[/] Whisper " +
+                AnsiConsole.MarkupLine($"[green]✓[/] " +
                     $"{modelOpt.DisplayName} already downloaded");
             }
             else
@@ -504,34 +497,19 @@ public class Program
                         new SpinnerColumn())
                     .StartAsync(async ctx =>
                     {
-                        var task = ctx.AddTask($"[cyan]Downloading " +
-                            $"{modelOpt.DisplayName}[/]");
-                        var expectedBytes = modelOpt.ExpectedSizeBytes;
-                        task.MaxValue = expectedBytes > 0 ? expectedBytes : 100;
-                        task.IsIndeterminate = expectedBytes <= 0;
-                        
-                        var progress = new Progress<(long Downloaded, long Total)>(p =>
+                        try
                         {
-                            task.IsIndeterminate = false;
-                            task.Value = p.Downloaded;
-                            if (p.Total > 0)
-                            {
-                                task.MaxValue = p.Total;
-                            }
-                        });
-                        var success = await DependencyChecker
-                            .DownloadWhisperModelAsync(appPath, 
-                                modelOpt.EnumType, modelOpt.FileName, 
-                                modelOpt.ExpectedSizeBytes, progress);
-                        if (!success)
+                            await DownloadModelAsync(ctx, appPath, modelOpt, CancellationToken.None);
+                        }
+                        catch (Exception ex)
                         {
-                            AnsiConsole.MarkupLine($"[red]✗[/] Failed to download {modelOpt.DisplayName}");
+                            AnsiConsole.MarkupLine($"[red]✗[/] {ex.Message.EscapeMarkup()}");
                         }
                     });
                 if (DependencyChecker.IsWhisperModelAvailable(appPath, 
                         modelOpt.FileName))
                 {
-                    AnsiConsole.MarkupLine($"[green]✓[/] Whisper " +
+                    AnsiConsole.MarkupLine($"[green]✓[/] " +
                         $"{modelOpt.DisplayName} downloaded");
                 }
             }
@@ -600,7 +578,7 @@ public class Program
 
         var modelsTable = new Table().Border(TableBorder.Rounded)
             .BorderColor(Color.Grey);
-        modelsTable.AddColumn("[bold]Whisper Model[/]");
+        modelsTable.AddColumn("[bold]Speech Model[/]");
         modelsTable.AddColumn("[bold]Status[/]");
         foreach (var model in WhisperModelOption.GetDefaultOptions())
         {
@@ -643,9 +621,11 @@ public class Program
         table.AddRow("small-en", "~466 MB", "English-only small model");
         table.AddRow("medium", "~1.5 GB", "High accuracy, slower");
         table.AddRow("medium-en", "~1.5 GB", "English-only medium model");
-        table.AddRow("large-v1", "~2.9 GB", "Best accuracy (original)");
-        table.AddRow("large-v2", "~2.9 GB", "Best accuracy (improved)");
-        table.AddRow("large-v3", "~2.9 GB", "Best accuracy (latest)");
+        table.AddRow("large-v1", "~2.9 GB", "Large Whisper (original)");
+        table.AddRow("large-v2", "~2.9 GB", "Large Whisper (improved)");
+        table.AddRow("large-v3", "~2.9 GB", "Best of Whisper, 99 languages");
+        table.AddRow("cohere", "~4.3 GB", "Most accurate, 14 languages, NVIDIA RTX 30 series or newer");
+        table.AddRow("canary", "~5.6 GB", "English only, less accurate than large-v3, NVIDIA RTX 30 series or newer");
         AnsiConsole.Write(table);
     }
 
@@ -691,6 +671,6 @@ public class Program
             o.DisplayName.ToLowerInvariant().Replace(" ", "").Replace("-", "")
                 .Replace("englishonly", "en") 
                 == normalizedName ||
-            o.FileName.ToLowerInvariant().Contains(normalizedName));
+            o.FileName.ToLowerInvariant().Replace("-", "").Contains(normalizedName));
     }
 }

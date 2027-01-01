@@ -43,11 +43,14 @@ public static class SubtitleSplitter
         }
 
         var cut = pause >= 0 ? pause : FindBestCut(words, from, to, text.Length);
-        var lastWordEnd = words[cut - 1].Start + WhisperTranscriptionService.LastWordLength;
+        var lastWordEnd = words[cut - 1].OffScreen;
         var nextStart = words[cut].Start;
         Split(words, from, cut, lastWordEnd < nextStart ? lastWordEnd : nextStart, pieces);
         Split(words, cut, to, end, pieces);
     }
+
+    public static bool EndsSentence(string word) =>
+        word.TrimEnd('"', '\'', '\u201D', '\u2019', ')') is [.., '.' or '?' or '!' or '\u2026' or '\u3002' or '\uFF1F' or '\uFF01'];
 
     private static int FindLongPause(IReadOnlyList<SpokenWord> words, int from, int to)
     {
@@ -70,12 +73,12 @@ public static class SubtitleSplitter
         for (int i = from + 1; i < to; i++)
         {
             before += words[i - 1].Text.Length + 1;
-            var word = words[i - 1].Text.TrimEnd('"', '\'', '\u201D', '\u2019', ')');
+            var word = words[i - 1].Text;
             var offCentre = Math.Abs(2.0 * before / length - 1);
             var pause = Math.Min((words[i].Start - words[i - 1].Start).TotalSeconds, 1.5);
             var score = pause * 0.3 - offCentre;
 
-            if (word.EndsWith('.') || word.EndsWith('?') || word.EndsWith('!') || word.EndsWith('\u2026'))
+            if (EndsSentence(word))
             {
                 score += 0.6;
             }

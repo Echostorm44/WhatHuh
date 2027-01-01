@@ -1,7 +1,15 @@
 namespace WhatHuh.Core.Models;
 
-/// <summary>A word and when it begins.</summary>
-public readonly record struct SpokenWord(string Text, TimeSpan Start);
+/// <summary>A word and when it's said.</summary>
+/// <param name="End">When it stops, or null from a model that only tells when words begin.</param>
+public readonly record struct SpokenWord(string Text, TimeSpan Start, TimeSpan? End = null)
+{
+    private static readonly TimeSpan UsualLength = TimeSpan.FromSeconds(0.6);
+    private static readonly TimeSpan Linger = TimeSpan.FromSeconds(0.3);
+
+    /// <summary>When a subtitle ending with this word can go: a moment after it's said, to let it be read.</summary>
+    public TimeSpan OffScreen => End + Linger ?? Start + UsualLength;
+}
 
 public class TranscriptionResult
 {

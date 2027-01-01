@@ -8,7 +8,7 @@ using Whisper.net.LibraryLoader;
 
 namespace WhatHuh.Core.Services;
 
-public class WhisperTranscriptionService : IDisposable
+public class WhisperTranscriptionService : ITranscriptionService
 {
     private readonly WhisperFactory Factory;
     private readonly string Language;
@@ -16,9 +16,9 @@ public class WhisperTranscriptionService : IDisposable
     private readonly bool HasWordTimes;
 
     // A word's time is when it begins, so the last one needs room to be said
-    public static readonly TimeSpan LastWordLength = TimeSpan.FromSeconds(0.6);
+    private static readonly TimeSpan LastWordLength = TimeSpan.FromSeconds(0.6);
 
-    public static string LoadedRuntime { get; private set; } = "Unknown";
+    public string Runtime { get; }
 
     static WhisperTranscriptionService()
     {
@@ -45,7 +45,7 @@ public class WhisperTranscriptionService : IDisposable
             HeadsPreset = heads,
             UseFlashAttention = !HasWordTimes
         });
-        LoadedRuntime = RuntimeOptions.LoadedLibrary?.ToString() ?? "Unknown";
+        Runtime = RuntimeOptions.LoadedLibrary?.ToString() ?? "Unknown";
         Language = language;
         BeamSize = beamSize;
     }
@@ -90,7 +90,7 @@ public class WhisperTranscriptionService : IDisposable
                 continue;
             }
 
-            using var chunkStream = await ExtractSegmentAsync(audioFilePath, 
+            using var chunkStream = await AudioChunker.ExtractAsync(audioFilePath, 
                 chunk.StartSeconds.Value, 
                 chunk.EndSeconds.Value);
 
@@ -202,46 +202,6 @@ public class WhisperTranscriptionService : IDisposable
     private static bool IsSpoken(string? text) =>
         string.IsNullOrEmpty(text) || 
         (!text.StartsWith("[_") && text.Any(c => char.IsLetterOrDigit(c) || c == '\uFFFD'));
-
-    private static async Task<MemoryStream> ExtractSegmentAsync(
-        string audioFilePath, float startSeconds, float endSeconds)
-    {
-        var memoryStream = new MemoryStream();
-
-        await using var fileStream = File.OpenRead(audioFilePath);
-        using var reader = new WaveFileReader(fileStream);
-
-        var sampleRate = reader.WaveFormat.SampleRate;
-        var blockAlign = reader.WaveFormat.BlockAlign;
-
-        var startPosition = (long)(startSeconds * sampleRate) * blockAlign;
-        var endPosition = (long)(endSeconds * sampleRate) * blockAlign;
-
-        // Align to block boundaries
-        startPosition = (startPosition / blockAlign) * blockAlign;
-        endPosition = (endPosition / blockAlign) * blockAlign;
-
-        reader.Position = startPosition;
-        var bytesToRead = (int)(endPosition - startPosition);
-
-        // Ensure we read complete blocks
-        bytesToRead = (bytesToRead / blockAlign) * blockAlign;
-        if (bytesToRead <= 0)
-        {
-            bytesToRead = blockAlign;
-        }
-
-        var buffer = new byte[bytesToRead];
-        var bytesRead = reader.Read(buffer, 0, bytesToRead);
-
-        var tempProvider = new RawSourceWaveStream(new MemoryStream(buffer, 0, bytesRead), reader.WaveFormat);
-        var resampler = new WdlResamplingSampleProvider(tempProvider.ToSampleProvider(), 16000);
-
-        WaveFileWriter.WriteWavFileToStream(memoryStream, resampler.ToWaveProvider16());
-        memoryStream.Position = 0;
-
-        return memoryStream;
-    }
 
     public static async Task<MemoryStream> ResampleToWhisperFormatAsync(Stream inputStream)
     {

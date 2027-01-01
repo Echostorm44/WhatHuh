@@ -4,7 +4,7 @@ using WhatHuh.Core.Models;
 namespace WhatHuh.Core.Services;
 
 /// <summary>
-/// Takes out what Whisper makes up over silence and music, and keeps subtitles on screen long enough to read. Voice
+/// Takes out what the speech model makes up over silence and music, and keeps subtitles on screen long enough to read. Voice
 /// detection misses quiet and shouted lines, so where it hears nothing, only stock phrases are removed.
 /// </summary>
 public static partial class SubtitleCleaner
@@ -14,12 +14,12 @@ public static partial class SubtitleCleaner
     private const int MinLoopWords = 12;
     private static readonly TimeSpan MinDuration = TimeSpan.FromSeconds(1);
 
-    // What Whisper writes when there is nothing to hear, learned from the ends of online videos.
+    // What the models write when there is nothing to hear, mostly learned from the ends of online videos.
     private static readonly HashSet<string> StockPhrases = new(StringComparer.Ordinal)
     {
         "thank you", "thanks", "thank you very much", "thank you so much", "thank you for watching",
         "thank you for watching this video", "thanks for watching", "thank you for listening",
-        "please subscribe", "subscribe", "bye", "bye bye", "you", "the end", "to be continued"
+        "please subscribe", "subscribe", "bye", "bye bye", "you", "the end", "to be continued", "transcript"
     };
 
     [GeneratedRegex(@"[^\p{L}\p{M}\p{N}\s]")]
@@ -84,6 +84,9 @@ public static partial class SubtitleCleaner
 
         return kept;
     }
+
+    public static List<SpokenWord> CollapseLoops(IReadOnlyList<SpokenWord> words) =>
+        [.. CollapseLoops(string.Join(' ', words.Select(w => w.Text)), words).Words];
 
     /// <summary>A phrase stuck on repeat, said once. Short runs such as "Ho, ho, ho, ho!" are left alone.</summary>
     private static (string Text, IReadOnlyList<SpokenWord> Words) CollapseLoops(

@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using WhatHuh.Speech;
+using WhatHuh.Core.Models;
 using Whisper.net;
 using Whisper.net.Ggml;
 
@@ -123,7 +125,38 @@ public static class DependencyChecker
         }
     }
 
-    public static async Task<bool> DownloadWhisperModelAsync(string appPath, GgmlType modelType, string fileName, long expectedSize = 0, IProgress<(long Downloaded, long Total)>? progress = null)
+    /// <summary>Why the chosen model can't be used here, or null if it can.</summary>
+    public static string? FindModelProblem(WhisperModelOption model, string language = "auto") => model.Engine switch
+    {
+        SpeechEngine.Canary => CanaryTranscriptionService.FindProblem(language),
+        SpeechEngine.Cohere => CohereTranscriptionService.FindProblem(language),
+        _ => null
+    };
+
+    /// <summary>Downloads a model, or throws saying why it couldn't.</summary>
+    /// <param name="status">What it's doing: Canary has two parts to download, and is then put together.</param>
+    public static async Task DownloadModelAsync(string appPath, WhisperModelOption model, IProgress<string>? status = null,
+        IProgress<(long Downloaded, long Total)>? progress = null, CancellationToken cancellationToken = default)
+    {
+        var path = Path.Combine(appPath, model.FileName);
+        switch (model.Engine)
+        {
+            case SpeechEngine.Canary:
+                await CanaryModel.DownloadAsync(path, status, progress, cancellationToken);
+                return;
+            case SpeechEngine.Cohere:
+                await CohereModel.DownloadAsync(path, status, progress, cancellationToken);
+                return;
+        }
+
+        status?.Report($"Downloading {model.DisplayName}");
+        if (!await DownloadWhisperModelAsync(appPath, model.EnumType, model.FileName, model.ExpectedSizeBytes, progress))
+        {
+            throw new InvalidOperationException($"Failed to download {model.DisplayName}");
+        }
+    }
+
+    private static async Task<bool> DownloadWhisperModelAsync(string appPath, GgmlType modelType, string fileName, long expectedSize = 0, IProgress<(long Downloaded, long Total)>? progress = null)
     {
         var modelPath = Path.Combine(appPath, fileName);
 

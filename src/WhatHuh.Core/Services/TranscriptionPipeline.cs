@@ -6,7 +6,7 @@ namespace WhatHuh.Core.Services;
 public class TranscriptionPipeline : IDisposable
 {
     private readonly TranscriptionPipelineOptions Options;
-    private WhisperTranscriptionService? WhisperService;
+    private ITranscriptionService? Transcriber;
     private SileroVadDetector? VadDetector;
     private LlmRefinementService? LlmService;
 
@@ -17,10 +17,13 @@ public class TranscriptionPipeline : IDisposable
 
     public void Dispose()
     {
-        WhisperService?.Dispose();
+        Transcriber?.Dispose();
         VadDetector?.Dispose();
         GC.SuppressFinalize(this);
     }
+
+    /// <summary>What the loaded model runs on.</summary>
+    public string Runtime => Transcriber?.Runtime ?? "Unknown";
 
     public async Task InitializeAsync(IProgress<string>? status = null, CancellationToken cancellationToken = default)
     {
@@ -32,30 +35,27 @@ public class TranscriptionPipeline : IDisposable
                 "FFmpeg is required but not found. Please install FFmpeg and ensure it's in your PATH.");
         }
 
-        var whisperModelPath = DependencyChecker.GetWhisperModelPath(
-            Options.AppPath, Options.Model.FileName);
-        if (!File.Exists(whisperModelPath))
+        if (DependencyChecker.FindModelProblem(Options.Model, Options.Language) is string problem)
         {
-            status?.Report($"Downloading Whisper model: {Options.Model.DisplayName}...");
-            var success = await DependencyChecker.DownloadWhisperModelAsync(
-                Options.AppPath, 
-                Options.Model.EnumType, 
-                Options.Model.FileName,
-                Options.Model.ExpectedSizeBytes);
+            throw new InvalidOperationException(problem);
+        }
 
-            if (!success)
-            {
-                throw new InvalidOperationException(
-                    $"Failed to download Whisper model: {Options.Model.DisplayName}");
-            }
+        var modelPath = DependencyChecker.GetWhisperModelPath(Options.AppPath, Options.Model.FileName);
+        if (!File.Exists(modelPath))
+        {
+            await DependencyChecker.DownloadModelAsync(Options.AppPath, Options.Model, status, null, cancellationToken);
         }
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        status?.Report("Loading Whisper model...");
-        WhisperService = new WhisperTranscriptionService(whisperModelPath, 
-            Options.Model.EnumType, Options.Language, Options.BeamSize);
-        status?.Report($"Whisper loaded (Runtime: {WhisperTranscriptionService.LoadedRuntime})");
+        status?.Report($"Loading {Options.Model.DisplayName}...");
+        Transcriber = Options.Model.Engine switch
+        {
+            SpeechEngine.Canary => new CanaryTranscriptionService(modelPath),
+            SpeechEngine.Cohere => new CohereTranscriptionService(modelPath, Options.Language),
+            _ => new WhisperTranscriptionService(modelPath, Options.Model.EnumType, Options.Language, Options.BeamSize)
+        };
+        status?.Report($"Model loaded (Runtime: {Transcriber.Runtime})");
 
         if (Options.UseVad)
         {
@@ -108,7 +108,7 @@ public class TranscriptionPipeline : IDisposable
         IProgress<double>? progress = null,
         CancellationToken cancellationToken = default)
     {
-        if (WhisperService == null)
+        if (Transcriber == null)
         {
             throw new InvalidOperationException(
                 "Pipeline not initialized. Call InitializeAsync first.");
@@ -149,7 +149,7 @@ public class TranscriptionPipeline : IDisposable
             var results = new List<TranscriptionResult>();
 
             var chunks = AudioChunker.Split(tempWavPath, cancellationToken);
-            await foreach (var result in WhisperService.TranscribeChunksAsync(
+            await foreach (var result in Transcriber.TranscribeChunksAsync(
                 tempWavPath, chunks, progress, cancellationToken))
             {
                 results.Add(result);

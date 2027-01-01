@@ -1,0 +1,66 @@
+<Project>
+  <!--
+    Compiles Kernels\speech.cu into one fatbin that's embedded in the app: native code for each architecture from
+    Ampere on, plus PTX for the newest so future GPUs can JIT it.
+
+    The built fatbin is committed with a hash of the sources and flags it came from. A build only runs nvcc when
+    that hash no longer matches, so machines without CUDA (CI included) build from the committed fatbin, and a
+    source change that wasn't compiled fails the build instead of shipping stale kernels.
+
+    CUDA 13.1 accepts MSVC toolsets from VS 2019 to 2022, so nvcc runs inside vcvars for the 14.44 (VS 2022)
+    toolset, which installs side by side with VS 2026. Override NvccHostToolset to use another.
+  -->
+  <PropertyGroup>
+    <KernelSourceDir>$(MSBuildThisFileDirectory)</KernelSourceDir>
+    <KernelFatbin>$(KernelSourceDir)Built\speech.fatbin</KernelFatbin>
+    <KernelHashFile>$(KernelSourceDir)Built\speech.fatbin.sources</KernelHashFile>
+    <NvccArchitectures>-gencode arch=compute_86,code=sm_86 -gencode arch=compute_89,code=sm_89 -gencode arch=compute_120,code=[sm_120,compute_120]</NvccArchitectures>
+    <NvccFlags>-fatbin -O3 -std=c++17 -Werror all-warnings</NvccFlags>
+    <NvccHostToolset Condition="'$(NvccHostToolset)' == ''">14.44</NvccHostToolset>
+    <NvccPath Condition="'$(NvccPath)' == '' and '$(CUDA_PATH)' != ''">$(CUDA_PATH)\bin\nvcc.exe</NvccPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <KernelSource Include="$(KernelSourceDir)*.cu;$(KernelSourceDir)*.cuh" />
+    <EmbeddedResource Include="$(KernelFatbin)" LogicalName="speech.fatbin" />
+  </ItemGroup>
+
+  <Target Name="SpeechKernels" BeforeTargets="BeforeBuild" Condition="'$(DesignTimeBuild)' != 'true'">
+    <GetFileHash Files="@(KernelSource)" Algorithm="SHA256">
+      <Output TaskParameter="Items" ItemName="_KernelHashed" />
+    </GetFileHash>
+    <ItemGroup>
+      <_KernelHashInput Include="@(_KernelHashed->'%(Filename)%(Extension)=%(FileHash)')" />
+      <_KernelHashInput Include="flags=$(NvccFlags) $(NvccArchitectures)" />
+    </ItemGroup>
+    <Hash ItemsToHash="@(_KernelHashInput)">
+      <Output TaskParameter="HashResult" PropertyName="_KernelSourceHash" />
+    </Hash>
+    <ReadLinesFromFile File="$(KernelHashFile)" Condition="Exists('$(KernelHashFile)')">
+      <Output TaskParameter="Lines" PropertyName="_KernelBuiltHash" />
+    </ReadLinesFromFile>
+    <PropertyGroup>
+      <_KernelsCurrent Condition="'$(_KernelSourceHash)' == '$(_KernelBuiltHash)' and Exists('$(KernelFatbin)')">true</_KernelsCurrent>
+    </PropertyGroup>
+
+    <Error Condition="'$(_KernelsCurrent)' != 'true' and !Exists('$(NvccPath)')"
+           Text="The CUDA kernels changed, but nvcc wasn't found, so Kernels\Built\speech.fatbin is out of date. Install CUDA 13.1 (it sets CUDA_PATH) and build again, or set NvccPath." />
+
+    <Exec Condition="'$(_KernelsCurrent)' != 'true'"
+          Command="&quot;$(MSBuildProgramFiles32)\Microsoft Visual Studio\Installer\vswhere.exe&quot; -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath"
+          ConsoleToMSBuild="true" StandardOutputImportance="low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="_VisualStudioPath" />
+    </Exec>
+    <PropertyGroup>
+      <_Vcvars>$(_VisualStudioPath)\VC\Auxiliary\Build\vcvars64.bat</_Vcvars>
+    </PropertyGroup>
+    <Error Condition="'$(_KernelsCurrent)' != 'true' and !Exists('$(_Vcvars)')"
+           Text="Compiling CUDA kernels needs the MSVC C++ tools (vcvars64.bat wasn't found). Install the Visual Studio 'Desktop development with C++' workload with the v143 (VS 2022) toolset." />
+
+    <MakeDir Condition="'$(_KernelsCurrent)' != 'true'" Directories="$(KernelSourceDir)Built" />
+    <Exec Condition="'$(_KernelsCurrent)' != 'true'"
+          Command="call &quot;$(_Vcvars)&quot; -vcvars_ver=$(NvccHostToolset) &gt;nul &amp;&amp; &quot;$(NvccPath)&quot; $(NvccFlags) $(NvccArchitectures) -o &quot;$(KernelFatbin)&quot; &quot;$(KernelSourceDir)speech.cu&quot;" />
+    <WriteLinesToFile Condition="'$(_KernelsCurrent)' != 'true'" File="$(KernelHashFile)" Lines="$(_KernelSourceHash)" Overwrite="true" />
+    <Message Condition="'$(_KernelsCurrent)' != 'true'" Importance="high" Text="Compiled the CUDA kernels into $(KernelFatbin)" />
+  </Target>
+</Project>
