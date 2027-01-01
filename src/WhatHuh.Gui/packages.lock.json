@@ -118,6 +118,11 @@
           "Avalonia.Skia": "11.3.10"
         }
       },
+      "Echostorm.SharpImage": {
+        "type": "Transitive",
+        "resolved": "1.0.20",
+        "contentHash": "zm2kViOhC8TgIre1jjf/n4GRQGQ8ORMp823uoib34TCjyiXqFVdqZBKjrSVe2K6wfwQ7nifyH++yx/FerdkEdg=="
+      },
       "HarfBuzzSharp": {
         "type": "Transitive",
         "resolved": "8.3.1.1",
@@ -146,6 +151,15 @@
         "type": "Transitive",
         "resolved": "8.3.1.1",
         "contentHash": "UsJtQsfAJoFDZrXc4hCUfRPMqccfKZ0iumJ/upcUjz/cmsTgVFGNEL5yaJWmkqsuFYdMWbj/En5/kS4PFl9hBA=="
+      },
+      "MediaKernel.Core": {
+        "type": "Transitive",
+        "resolved": "0.2.0-alpha.2-local.37",
+        "contentHash": "944On+tXnHjskYQzotX4oqWZ2ehiGv3+qeVtxGNlqgWNkwH/DH2879FY6pyJA8BrDegjI13W19rez2Ox+SNSUg==",
+        "dependencies": {
+          "Echostorm.SharpImage": "1.0.20",
+          "System.Security.Cryptography.ProtectedData": "9.0.4"
+        }
       },
       "MicroCom.Runtime": {
         "type": "Transitive",
@@ -184,9 +198,15 @@
         "resolved": "2.88.9",
         "contentHash": "wb2kYgU7iy84nQLYZwMeJXixvK++GoIuECjU4ECaUKNuflyRlJKyiRhN1MAHswvlvzuvkrjRWlK0Za6+kYQK7w=="
       },
+      "System.Security.Cryptography.ProtectedData": {
+        "type": "Transitive",
+        "resolved": "9.0.4",
+        "contentHash": "o94k2RKuAce3GeDMlUvIXlhVa1kWpJw95E6C9LwW0KlG0nj5+SgCiIxJ2Eroqb9sLtG1mEMbFttZIBZ13EJPvQ=="
+      },
       "whathuh.core": {
         "type": "Project",
         "dependencies": {
+          "MediaKernel.Core": "[0.2.0-alpha.2-local.37, )",
           "WhatHuh.Speech": "[1.0.0, )"
         }
       },

@@ -7,6 +7,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="MediaKernel.Core" Version="0.2.0-alpha.2-local.37" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\WhatHuh.Speech\WhatHuh.Speech.csproj" />
   </ItemGroup>
 

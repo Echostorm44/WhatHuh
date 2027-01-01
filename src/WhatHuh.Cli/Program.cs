@@ -51,11 +51,6 @@ public class Program
         };
         noVadOption.Aliases.Add("-n");
         
-        var audioFilterOption = new Option<bool>("--audio-filter") 
-        { 
-            Description = "Filter noise from the audio first (usually less accurate)"
-        };
-        
         var beamSizeOption = new Option<int>("--beam-size") 
         { 
             Description = "Whisper beam size (above 1 is slower, and often less accurate)",
@@ -70,7 +65,6 @@ public class Program
         transcribeCommand.Options.Add(modelOption);
         transcribeCommand.Options.Add(languageOption);
         transcribeCommand.Options.Add(noVadOption);
-        transcribeCommand.Options.Add(audioFilterOption);
         transcribeCommand.Options.Add(beamSizeOption);
         transcribeCommand.Aliases.Add("-t");
 
@@ -81,18 +75,11 @@ public class Program
             var model = parseResult.GetValue(modelOption)!;
             var language = parseResult.GetValue(languageOption)!;
             var noVad = parseResult.GetValue(noVadOption);
-            var audioFilter = parseResult.GetValue(audioFilterOption);
             var beamSize = parseResult.GetValue(beamSizeOption);
             
-            await RunTranscribeAsync(input, output, model, language, noVad, audioFilter, beamSize);
+            await RunTranscribeAsync(input, output, model, language, noVad, beamSize);
         });
 
-        var ffmpegOption = new Option<bool>("--ffmpeg") 
-        { 
-            Description = "Check if FFmpeg is available"
-        };
-        ffmpegOption.Aliases.Add("-f");
-        
         var vadOption = new Option<bool>("--vad") 
         { 
             Description = "Download Silero VAD model"
@@ -112,7 +99,6 @@ public class Program
         allOption.Aliases.Add("-a");
 
         var setupCommand = new Command("setup", "Setup and download required dependencies");
-        setupCommand.Options.Add(ffmpegOption);
         setupCommand.Options.Add(vadOption);
         setupCommand.Options.Add(whisperOption);
         setupCommand.Options.Add(allOption);
@@ -120,12 +106,11 @@ public class Program
 
         setupCommand.SetAction(async (parseResult, cancellationToken) =>
         {
-            var ffmpeg = parseResult.GetValue(ffmpegOption);
             var vad = parseResult.GetValue(vadOption);
             var whisper = parseResult.GetValue(whisperOption);
             var all = parseResult.GetValue(allOption);
             
-            await RunSetupAsync(ffmpeg, vad, whisper, all);
+            await RunSetupAsync(vad, whisper, all);
         });
 
         var infoCommand = new Command("info", "Display system and configuration information");
@@ -169,7 +154,6 @@ public class Program
           -m, --model <model>     Speech model (default: base)
           -l, --language <lang>   Language code or 'auto' (default: auto)
           -n, --no-vad            Don't use voice detection to remove made-up text
-          --audio-filter          Filter noise from the audio first (usually less accurate)
           -b, --beam-size <n>     Whisper beam size, slower above 1 (default: 1)
         
         SPEECH MODELS:
@@ -193,7 +177,6 @@ public class Program
         
         Options:
           -a, --all               Setup all dependencies
-          -f, --ffmpeg            Check FFmpeg availability
           -v, --vad               Download Silero VAD model
           -w, --whisper <model>   Download specified speech model
         
@@ -218,7 +201,7 @@ public class Program
     }
 
     private static async Task RunTranscribeAsync(string input, string? output, string model, 
-        string language, bool noVad, bool audioFilter, int beamSize)
+        string language, bool noVad, int beamSize)
     {
         var files = GetInputFiles(input);
 
@@ -241,7 +224,6 @@ public class Program
         Model = modelOpt,
         Language = language,
         UseVad = !noVad,
-        UseAudioFilter = audioFilter,
         BeamSize = beamSize
     };
 
@@ -320,6 +302,7 @@ public class Program
             AnsiConsole.MarkupLine($"[bold]Processing:[/] " +
                 $"{shortName.EscapeMarkup()}");
 
+            string? note = null;
             await AnsiConsole.Progress()
                 .AutoClear(false)
                 .HideCompleted(false)
@@ -342,7 +325,7 @@ public class Program
                         task.Description = $"[cyan]{msg.EscapeMarkup()}[/]";
                     });
 
-                    await pipeline.ProcessVideoAsync(file, outputPath, 
+                    note = await pipeline.ProcessVideoAsync(file, outputPath, 
                         statusProgress, progress, cancellationToken);
                     task.Value = 1;
                     task.Description = "[green]Complete[/]";
@@ -350,6 +333,10 @@ public class Program
 
             AnsiConsole.MarkupLine($"[green]✓[/] Created: [link]" +
                 $"{outputPath.EscapeMarkup()}[/]");
+            if (note != null)
+            {
+                AnsiConsole.MarkupLine($"[yellow]![/] {note.EscapeMarkup()}");
+            }
             AnsiConsole.WriteLine();
         }
 
@@ -381,19 +368,11 @@ public class Program
         task.Value = task.MaxValue;
     }
 
-    private static async Task RunSetupAsync(bool ffmpeg, bool vad, string? whisper, 
+    private static async Task RunSetupAsync(bool vad, string? whisper, 
         bool all)
     {
     AnsiConsole.Write(new Rule("[cyan]WhatHuh Setup[/]").RuleStyle("grey"));
     AnsiConsole.WriteLine();
-
-    if (all || ffmpeg)
-    {
-        var available = DependencyChecker.IsFfmpegAvailable();
-        AnsiConsole.MarkupLine(available 
-            ? "[green]✓[/] FFmpeg is available" 
-            : "[red]✗[/] FFmpeg not found - Install from https://ffmpeg.org/download.html");
-    }
 
     if (all || vad)
     {
@@ -503,8 +482,6 @@ public class Program
             .BorderColor(Color.Grey);
         depsTable.AddColumn("[bold]Dependency[/]");
         depsTable.AddColumn("[bold]Status[/]");
-        depsTable.AddRow("FFmpeg", DependencyChecker.IsFfmpegAvailable() 
-            ? "[green]Available[/]" : "[red]Not Found[/]");
         depsTable.AddRow("Silero VAD", DependencyChecker.IsSileroVadModelAvailable ? "[green]Downloaded[/]" 
             : "[yellow]Not Downloaded[/]");
         AnsiConsole.Write(depsTable);

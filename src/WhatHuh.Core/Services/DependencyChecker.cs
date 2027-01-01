@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using WhatHuh.Speech;
 using WhatHuh.Core.Models;
 
@@ -7,30 +6,6 @@ namespace WhatHuh.Core.Services;
 public static class DependencyChecker
 {
     private const string SileroVadModelFileName = "silero_vad.onnx";
-
-    public static bool IsFfmpegAvailable()
-    {
-        try
-        {
-            var startInfo = new ProcessStartInfo
-            {
-                FileName = "ffmpeg",
-                Arguments = "-version",
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-
-            using var process = Process.Start(startInfo);
-            process?.WaitForExit(5000);
-            return process?.ExitCode == 0;
-        }
-        catch
-        {
-            return false;
-        }
-    }
 
     public static string SileroVadModelPath => ModelFolder.GetPath(SileroVadModelFileName);
 

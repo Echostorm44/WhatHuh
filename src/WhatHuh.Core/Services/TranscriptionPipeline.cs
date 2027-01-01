@@ -27,12 +27,6 @@ public class TranscriptionPipeline : IDisposable
     {
         status?.Report("Checking dependencies...");
 
-        if (!DependencyChecker.IsFfmpegAvailable())
-        {
-            throw new InvalidOperationException(
-                "FFmpeg is required but not found. Please install FFmpeg and ensure it's in your PATH.");
-        }
-
         if (DependencyChecker.FindModelProblem(Options.Model, Options.Language) is string problem)
         {
             throw new InvalidOperationException(problem);
@@ -67,7 +61,8 @@ public class TranscriptionPipeline : IDisposable
         status?.Report("Initialization complete");
     }
 
-    public async Task ProcessVideoAsync(
+    /// <returns>What the user should know about the result, if anything.</returns>
+    public async Task<string?> ProcessVideoAsync(
         string videoPath,
         string outputSrtPath,
         IProgress<string>? status = null,
@@ -81,64 +76,42 @@ public class TranscriptionPipeline : IDisposable
         }
 
         var fileName = Path.GetFileName(videoPath);
-        var tempAudioPath = Path.Combine(Path.GetTempPath(), 
-            $"whathuh_{Guid.NewGuid()}.pcm");
         var shortName = videoPath.Length > 50 ? $"{videoPath[..47]}..."
                 : videoPath;
-        try
+        status?.Report($"Reading audio: {shortName}");
+        progress?.Report(0);
+        var (recording, note) = await SoundReader.ReadAsync(videoPath, progress, cancellationToken);
+
+        List<SpeechSegment>? speechSegments = null;
+        if (Options.UseVad && VadDetector != null)
         {
-            status?.Report($"Extracting audio: {shortName}");
+            status?.Report("Detecting speech segments...");
             progress?.Report(0);
-            if (Options.UseAudioFilter)
-            {
-                await AudioPreprocessor.ExtractAndPreprocessAudioAsync(videoPath, 
-                    tempAudioPath, null, progress, cancellationToken);
-            }
-            else
-            {
-                await AudioPreprocessor.ExtractRawAudioAsync(videoPath, 
-                    tempAudioPath, null, progress, cancellationToken);
-            }
-
-            using var recording = new Recording(tempAudioPath);
-
-            List<SpeechSegment>? speechSegments = null;
-            if (Options.UseVad && VadDetector != null)
-            {
-                status?.Report("Detecting speech segments...");
-                progress?.Report(0);
-                speechSegments = VadDetector.GetSpeechSegments(recording, 
-                    progress, cancellationToken);
-                status?.Report($"Found {speechSegments.Count} speech segments");
-            }
-
-            status?.Report("Transcribing audio...");
-            progress?.Report(0);
-            var results = new List<TranscriptionResult>();
-
-            var chunks = AudioChunker.Split(recording, cancellationToken);
-            await foreach (var result in Transcriber.TranscribeChunksAsync(
-                recording, chunks, progress, cancellationToken))
-            {
-                results.Add(result);
-            }
-
-            results = SubtitleCleaner.Clean(results, speechSegments);
-
-            status?.Report("Writing subtitle file...");
-            progress?.Report(0);
-            await Utilities.SrtWriter.WriteAsync(outputSrtPath, results);
-            progress?.Report(1.0);
-
-            status?.Report($"Completed: {fileName}");
+            speechSegments = VadDetector.GetSpeechSegments(recording, 
+                progress, cancellationToken);
+            status?.Report($"Found {speechSegments.Count} speech segments");
         }
-        finally
+
+        status?.Report("Transcribing audio...");
+        progress?.Report(0);
+        var results = new List<TranscriptionResult>();
+
+        var chunks = AudioChunker.Split(recording, cancellationToken);
+        await foreach (var result in Transcriber.TranscribeChunksAsync(
+            recording, chunks, progress, cancellationToken))
         {
-            if (File.Exists(tempAudioPath))
-            {
-                File.Delete(tempAudioPath);
-            }
+            results.Add(result);
         }
+
+        results = SubtitleCleaner.Clean(results, speechSegments);
+
+        status?.Report("Writing subtitle file...");
+        progress?.Report(0);
+        await Utilities.SrtWriter.WriteAsync(outputSrtPath, results);
+        progress?.Report(1.0);
+
+        status?.Report($"Completed: {fileName}");
+        return note;
     }
 
     public async Task ProcessBatchAsync(

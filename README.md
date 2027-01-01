@@ -19,13 +19,12 @@ WhatHuh comes from the frustration of there not being an easy way to get or crea
 - **Cohere Transcribe and Whisper** - Both run on WhatHuh's own GPU code, with no Python or CUDA toolkit to install
 - **Voice Activity Detection (VAD)** - Silero VAD helps remove text the models make up over silence
 - **Checked Downloads** - Every model comes straight from its maker, pinned to one version and checked against its SHA-256
-- **Optional Audio Filter** - FFmpeg noise reduction and normalization (`--audio-filter`)
+- **Nothing Else to Install** - Reads video and audio files itself, with [MediaKernel](https://github.com/Echostorm44/MediaKernel)
 - **Native AOT** - Self-contained executables with no runtime dependency
 
 ## Requirements
 
 - **Windows** and an **NVIDIA RTX 30 series** GPU or newer, with an up-to-date driver
-- **[FFmpeg](https://ffmpeg.org/)** - Must be installed and available in PATH
 
 ## CLI Usage
 
@@ -45,7 +44,6 @@ WhatHuh comes from the frustration of there not being an easy way to get or crea
 | `--model` | `-m` | base | Speech model (see below) |
 | `--language` | `-l` | auto | Language code or 'auto' for detection |
 | `--no-vad` | `-n` | false | Don't use voice detection to remove made-up text |
-| `--audio-filter` | | false | Filter noise from the audio first (usually less accurate) |
 | `--beam-size` | `-b` | 1 | Whisper beam size. Above 1 is slower and was less accurate on most of the TV episodes tried |
 
 ### Setup Options
@@ -53,7 +51,6 @@ WhatHuh comes from the frustration of there not being an easy way to get or crea
 | Option | Alias | Description |
 |--------|-------|-------------|
 | `--all` | `-a` | Setup all dependencies |
-| `--ffmpeg` | `-f` | Check FFmpeg availability |
 | `--vad` | `-v` | Download Silero VAD model |
 | `--whisper` | `-w` | Download specified speech model |
 
@@ -139,6 +136,7 @@ dotnet run --project src/WhatHuh.Cli -- --help
 - [Whisper](https://github.com/openai/whisper) by OpenAI
 - [Cohere Transcribe](https://huggingface.co/CohereLabs/cohere-transcribe-2.0) by Cohere Labs
 - [Silero VAD](https://github.com/snakers4/silero-vad) by Silero Team
+- [MediaKernel](https://github.com/Echostorm44/MediaKernel), which is translated from [FFmpeg](https://ffmpeg.org/)
 - [Spectre.Console](https://spectreconsole.net/)
 - [AvaloniaUI](https://avaloniaui.net/)
 - Image icons by rsetiawan - Flaticon

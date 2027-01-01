@@ -1,61 +1,45 @@
-using System.Buffers;
-using System.Runtime.InteropServices;
-using Microsoft.Win32.SafeHandles;
-
 namespace WhatHuh.Core.Services;
 
-/// <summary>
-/// A recording as FFmpeg writes it for us: 16-bit mono samples at 16 kHz and nothing else, which is what the speech models take.
-/// </summary>
-public sealed class Recording : IDisposable
+/// <summary>The sound of a file as the speech models take it: mono, at 16 kHz. An hour takes 115 MB.</summary>
+public sealed class Recording
 {
     public const int SampleRate = 16000;
 
-    /// <summary>What to ask FFmpeg for.</summary>
-    public const string FfmpegFormat = "-ar 16000 -ac 1 -c:a pcm_s16le -f s16le";
+    private const int BlockLength = 1 << 20;
 
-    private readonly SafeFileHandle File;
+    private readonly List<short[]> Blocks = [];
 
     /// <summary>How many samples there are.</summary>
-    public int Length { get; }
+    public int Length { get; private set; }
 
     public float Seconds => (float)((double)Length / SampleRate);
 
-    public Recording(string path)
+    /// <summary>Puts more samples at the end.</summary>
+    public void Add(ReadOnlySpan<short> samples)
     {
-        File = System.IO.File.OpenHandle(path);
-        Length = checked((int)(RandomAccess.GetLength(File) / sizeof(short)));
+        while (samples.Length > 0)
+        {
+            var used = Length % BlockLength;
+            if (used == 0)
+            {
+                Blocks.Add(new short[BlockLength]);
+            }
+            var count = Math.Min(samples.Length, BlockLength - used);
+            samples[..count].CopyTo(Blocks[^1].AsSpan(used));
+            samples = samples[count..];
+            Length = checked(Length + count);
+        }
     }
-
-    public void Dispose() => File.Dispose();
 
     /// <summary>Fills <paramref name="samples"/> from <paramref name="start"/> on.</summary>
     /// <returns>How many there were, which is fewer than asked for at the end of the recording.</returns>
     public int Read(int start, Span<float> samples)
     {
         var count = Math.Clamp(Length - start, 0, samples.Length);
-        var rented = ArrayPool<short>.Shared.Rent(count);
-        try
+        for (int i = 0; i < count; i++)
         {
-            var bytes = MemoryMarshal.AsBytes(rented.AsSpan(0, count));
-            var done = 0;
-            while (done < bytes.Length)
-            {
-                var read = RandomAccess.Read(File, bytes[done..], (long)start * sizeof(short) + done);
-                if (read == 0)
-                {
-                    throw new EndOfStreamException("The audio file got shorter while it was being read.");
-                }
-                done += read;
-            }
-            for (int i = 0; i < count; i++)
-            {
-                samples[i] = rented[i] / 32768f;
-            }
-        }
-        finally
-        {
-            ArrayPool<short>.Shared.Return(rented);
+            var at = start + i;
+            samples[i] = Blocks[at / BlockLength][at % BlockLength] / 32768f;
         }
         return count;
     }

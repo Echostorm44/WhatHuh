@@ -266,15 +266,17 @@ public partial class MainWindow : Window
                     StatusText.Text = $"[{i + 1}/{totalFiles}] {msg}";
                 });
 
-                await Task.Run(async () =>
-                {
-                    await pipeline.ProcessVideoAsync(videoPath, srtPath, fileStatusProgress, progressBar, cancellationToken);
-                });
+                var note = await Task.Run(() =>
+                    pipeline.ProcessVideoAsync(videoPath, srtPath, fileStatusProgress, progressBar, cancellationToken));
 
                 Avalonia.Threading.Dispatcher.UIThread.Post(() =>
                 {
                     FilesToConvert.Remove(videoPath);
                     ResultsTextBox.Text += $"✓ {Path.GetFileName(videoPath)} → {Path.GetFileName(srtPath)}\n";
+                    if (note != null)
+                    {
+                        ResultsTextBox.Text += $"   ⚠ {note}\n";
+                    }
                 });
             }
 
