@@ -51,20 +51,6 @@ public static class DependencyChecker
 
     public static string GetWhisperModelPath(string appPath, string modelFileName) => Path.Combine(appPath, modelFileName);
 
-    public static async Task<bool> IsOllamaAvailableAsync()
-    {
-        try
-        {
-            using var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
-            var response = await httpClient.GetAsync("http://localhost:11434/api/tags");
-            return response.IsSuccessStatusCode;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
     public static async Task<bool> DownloadSileroVadModelAsync(string appPath, IProgress<double>? progress = null)
     {
         var modelPath = Path.Combine(appPath, SileroVadModelFileName);
@@ -175,34 +161,6 @@ public static class DependencyChecker
                 File.Delete(modelPath);
             }
             return false;
-        }
-    }
-
-    public static async Task<List<string>> GetOllamaModelsAsync()
-    {
-        try
-        {
-            using var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
-            var response = await httpClient.GetStringAsync("http://localhost:11434/api/tags");
-
-            // Simple JSON parsing without external dependency
-            var models = new List<string>();
-            var nameStartIndex = 0;
-            while ((nameStartIndex = response.IndexOf("\"name\":\"", nameStartIndex, StringComparison.Ordinal)) != -1)
-            {
-                nameStartIndex += 8;
-                var nameEndIndex = response.IndexOf("\"", nameStartIndex, StringComparison.Ordinal);
-                if (nameEndIndex != -1)
-                {
-                    models.Add(response.Substring(nameStartIndex, nameEndIndex - nameStartIndex));
-                    nameStartIndex = nameEndIndex;
-                }
-            }
-            return models;
-        }
-        catch
-        {
-            return [];
         }
     }
 }

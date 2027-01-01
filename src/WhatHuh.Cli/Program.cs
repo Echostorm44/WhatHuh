@@ -55,18 +55,6 @@ public class Program
             Description = "Filter noise from the audio first (usually less accurate)"
         };
         
-        var refineOption = new Option<bool>("--refine") 
-        { 
-            Description = "Enable LLM refinement using Ollama"
-        };
-        refineOption.Aliases.Add("-r");
-        
-        var llmModelOption = new Option<string>("--llm-model") 
-        { 
-            Description = "LLM model for refinement",
-            DefaultValueFactory = _ => "phi3:mini" 
-        };
-        
         var beamSizeOption = new Option<int>("--beam-size") 
         { 
             Description = "Whisper beam size (above 1 is slower, and often less accurate)",
@@ -82,8 +70,6 @@ public class Program
         transcribeCommand.Options.Add(languageOption);
         transcribeCommand.Options.Add(noVadOption);
         transcribeCommand.Options.Add(audioFilterOption);
-        transcribeCommand.Options.Add(refineOption);
-        transcribeCommand.Options.Add(llmModelOption);
         transcribeCommand.Options.Add(beamSizeOption);
         transcribeCommand.Aliases.Add("-t");
 
@@ -95,12 +81,9 @@ public class Program
             var language = parseResult.GetValue(languageOption)!;
             var noVad = parseResult.GetValue(noVadOption);
             var audioFilter = parseResult.GetValue(audioFilterOption);
-            var refine = parseResult.GetValue(refineOption);
-            var llmModel = parseResult.GetValue(llmModelOption)!;
             var beamSize = parseResult.GetValue(beamSizeOption);
             
-            await RunTranscribeAsync(input, output, model, language, noVad, audioFilter, refine, 
-                llmModel, beamSize);
+            await RunTranscribeAsync(input, output, model, language, noVad, audioFilter, beamSize);
         });
 
         var ffmpegOption = new Option<bool>("--ffmpeg") 
@@ -121,11 +104,6 @@ public class Program
         };
         whisperOption.Aliases.Add("-w");
         
-        var ollamaOption = new Option<bool>("--ollama") 
-        { 
-            Description = "Check Ollama availability"
-        };
-        
         var allOption = new Option<bool>("--all") 
         { 
             Description = "Setup all dependencies"
@@ -136,7 +114,6 @@ public class Program
         setupCommand.Options.Add(ffmpegOption);
         setupCommand.Options.Add(vadOption);
         setupCommand.Options.Add(whisperOption);
-        setupCommand.Options.Add(ollamaOption);
         setupCommand.Options.Add(allOption);
         setupCommand.Aliases.Add("-s");
 
@@ -145,15 +122,14 @@ public class Program
             var ffmpeg = parseResult.GetValue(ffmpegOption);
             var vad = parseResult.GetValue(vadOption);
             var whisper = parseResult.GetValue(whisperOption);
-            var ollama = parseResult.GetValue(ollamaOption);
             var all = parseResult.GetValue(allOption);
             
-            await RunSetupAsync(ffmpeg, vad, whisper, ollama, all);
+            await RunSetupAsync(ffmpeg, vad, whisper, all);
         });
 
         var infoCommand = new Command("info", "Display system and configuration information");
         infoCommand.Aliases.Add("-i");
-        infoCommand.SetAction(async (parseResult, cancellationToken) => await RunInfoAsync());
+        infoCommand.SetAction(_ => RunInfo());
 
         var rootCommand = new RootCommand(GetFullDescription());
         rootCommand.Subcommands.Add(transcribeCommand);
@@ -174,7 +150,6 @@ public class Program
         FEATURES:
           • Automatic speech recognition with Cohere Transcribe or many sizes of Whisper
           • Voice Activity Detection (VAD) for improved accuracy
-          • Optional LLM refinement via Ollama for better transcription quality
           • Batch processing of multiple files or entire directories
           • Support for MP4, MKV, AVI, MOV, WMV, WEBM, FLV formats
         
@@ -194,8 +169,6 @@ public class Program
           -l, --language <lang>   Language code or 'auto' (default: auto)
           -n, --no-vad            Don't use voice detection to remove made-up text
           --audio-filter          Filter noise from the audio first (usually less accurate)
-          -r, --refine            Enable LLM refinement using Ollama
-          --llm-model <model>     LLM model for refinement (default: phi3:mini)
           -b, --beam-size <n>     Whisper beam size, slower above 1 (default: 1)
         
         SPEECH MODELS:
@@ -222,7 +195,6 @@ public class Program
           -f, --ffmpeg            Check FFmpeg availability
           -v, --vad               Download Silero VAD model
           -w, --whisper <model>   Download specified speech model
-          --ollama                Check Ollama availability
         
         ══════════════════════════════════════════════════════════════════════════════
         INFO COMMAND (-i, info)
@@ -238,7 +210,6 @@ public class Program
           whathuh -t video.mp4 -m large-v3        Use large-v3 model
           whathuh -t video.mp4 -l en -n           English, no VAD
           whathuh -t "C:\Videos" -m medium        Transcribe entire folder
-          whathuh -t *.mkv -r                     Transcribe MKV files with LLM refinement
           whathuh -s -a                           Setup all dependencies
           whathuh -s -w large-v3                  Download large-v3 model
           whathuh -i                              Show system info
@@ -246,7 +217,7 @@ public class Program
     }
 
     private static async Task RunTranscribeAsync(string input, string? output, string model, 
-        string language, bool noVad, bool audioFilter, bool refine, string llmModel, int beamSize)
+        string language, bool noVad, bool audioFilter, int beamSize)
     {
         var files = GetInputFiles(input);
 
@@ -271,8 +242,6 @@ public class Program
         Language = language,
         UseVad = !noVad,
         UseAudioFilter = audioFilter,
-        UseLlmRefinement = refine,
-        LlmModel = llmModel,
         BeamSize = beamSize
     };
 
@@ -290,8 +259,6 @@ public class Program
     {
         settingsTable.AddRow("Beam Size", beamSize.ToString());
     }
-    settingsTable.AddRow("LLM Refinement", refine ? 
-        $"[green]Enabled[/] ({llmModel})" : "[grey]Disabled[/]");
     settingsTable.AddRow("Files", files.Count.ToString());
     AnsiConsole.Write(settingsTable);
     AnsiConsole.WriteLine();
@@ -418,7 +385,7 @@ public class Program
     }
 
     private static async Task RunSetupAsync(bool ffmpeg, bool vad, string? whisper, 
-        bool ollama, bool all)
+        bool all)
     {
     AnsiConsole.Write(new Rule("[cyan]WhatHuh Setup[/]").RuleStyle("grey"));
     AnsiConsole.WriteLine();
@@ -515,33 +482,11 @@ public class Program
         }
     }
 
-    if (all || ollama)
-    {
-        var available = await DependencyChecker.IsOllamaAvailableAsync();
-        if (available)
-        {
-            AnsiConsole.MarkupLine("[green]✓[/] Ollama is running");
-            var models = await DependencyChecker.GetOllamaModelsAsync();
-            if (models.Count > 0)
-            {
-                AnsiConsole.MarkupLine($"  Models: {string.Join(", ", models)}");
-            }
-            else
-            {
-                AnsiConsole.MarkupLine("  [yellow]No models installed. Run 'ollama pull phi3:mini'[/]");
-            }
-        }
-        else
-        {
-            AnsiConsole.MarkupLine("[yellow]○[/] Ollama not running (optional) - Download from https://ollama.ai");
-        }
-    }
-
         AnsiConsole.WriteLine();
         AnsiConsole.MarkupLine("[green]Setup complete![/]");
     }
 
-    private static async Task RunInfoAsync()
+    private static void RunInfo()
     {
         AnsiConsole.Write(new Rule("[cyan]WhatHuh System Info[/]").RuleStyle("grey"));
         AnsiConsole.WriteLine();
@@ -569,9 +514,6 @@ public class Program
         depsTable.AddRow("Silero VAD", DependencyChecker
             .IsSileroVadModelAvailable(appPath) ? "[green]Downloaded[/]" 
             : "[yellow]Not Downloaded[/]");
-        var ollamaAvailable = await DependencyChecker.IsOllamaAvailableAsync();
-        depsTable.AddRow("Ollama", ollamaAvailable ? "[green]Running[/]" 
-            : "[yellow]Not Running[/]");
         AnsiConsole.Write(depsTable);
         AnsiConsole.WriteLine();
 
@@ -588,23 +530,6 @@ public class Program
             modelsTable.AddRow(model.DisplayName, status);
         }
         AnsiConsole.Write(modelsTable);
-
-        if (ollamaAvailable)
-        {
-            AnsiConsole.WriteLine();
-            var llmModels = await DependencyChecker.GetOllamaModelsAsync();
-            if (llmModels.Count > 0)
-            {
-                var llmTable = new Table().Border(TableBorder.Rounded)
-                    .BorderColor(Color.Grey);
-                llmTable.AddColumn("[bold]Ollama Models[/]");
-                foreach (var model in llmModels)
-                {
-                    llmTable.AddRow(model);
-                }
-                AnsiConsole.Write(llmTable);
-            }
-        }
     }
 
     private static void ShowAvailableModels()

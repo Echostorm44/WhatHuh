@@ -116,25 +116,6 @@
                               Foreground="#FFFFFF"
                               FontSize="14"
                               ToolTip.Tip="Detects speech segments to improve accuracy and reduce hallucinations in silent parts"/>
-                    <CheckBox x:Name="UseLlmCheckBox" 
-                              Content="Use LLM Refinement (requires Ollama)" 
-                              Margin="0,8"
-                              Padding="10,0,0,0"
-                              Foreground="#FFFFFF"
-                              FontSize="14"
-                              ToolTip.Tip="Uses a local language model to fix grammar and spelling in transcriptions"/>
-                    
-                    <TextBlock Text="LLM MODEL" Classes="SectionLabel" Margin="0,0,0,8"/>
-                    <ComboBox x:Name="LlmModelComboBox" 
-                              SelectedIndex="0" 
-                              IsEnabled="False"
-                              Padding="12,8"
-                              ToolTip.Tip="Select which Ollama model to use for transcript refinement">
-                        <ComboBoxItem Content="phi3:latest"/>
-                        <ComboBoxItem Content="llama3.2:latest"/>
-                        <ComboBoxItem Content="mistral:latest"/>
-                        <ComboBoxItem Content="qwen3:latest"/>
-                    </ComboBox>
                 </StackPanel>
             </Grid>
 

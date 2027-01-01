@@ -8,7 +8,6 @@ public class TranscriptionPipeline : IDisposable
     private readonly TranscriptionPipelineOptions Options;
     private ITranscriptionService? Transcriber;
     private SileroVadDetector? VadDetector;
-    private LlmRefinementService? LlmService;
 
     public TranscriptionPipeline(TranscriptionPipelineOptions options)
     {
@@ -76,25 +75,6 @@ public class TranscriptionPipeline : IDisposable
             VadDetector = new SileroVadDetector(vadModelPath);
         }
 
-        if (Options.UseLlmRefinement)
-        {
-            if (!await LlmRefinementService.IsAvailableAsync())
-            {
-                throw new InvalidOperationException(
-                    "Ollama is not running. Please start Ollama to use LLM refinement.");
-            }
-
-            // Check if model exists, if not, pull it
-            if (!await LlmRefinementService.IsModelAvailableAsync(Options.LlmModel))
-            {
-                status?.Report($"Pulling LLM model: {Options.LlmModel}...");
-                var pullProgress = new Progress<string>(msg => status?.Report($"Pulling {Options.LlmModel}: {msg}"));
-                await LlmRefinementService.PullModelAsync(Options.LlmModel, pullProgress, cancellationToken);
-            }
-
-            LlmService = new LlmRefinementService(Options.LlmModel);
-        }
-
         status?.Report("Initialization complete");
     }
 
@@ -153,14 +133,6 @@ public class TranscriptionPipeline : IDisposable
             }
 
             results = SubtitleCleaner.Clean(results, speechSegments);
-
-            if (Options.UseLlmRefinement && LlmService != null && 
-                results.Count > 0)
-            {
-                status?.Report("Refining with LLM...");
-                progress?.Report(0);
-                results = await LlmService.RefineBatchAsync(results, 25, progress, cancellationToken);
-            }
 
             status?.Report("Writing subtitle file...");
             progress?.Report(0);

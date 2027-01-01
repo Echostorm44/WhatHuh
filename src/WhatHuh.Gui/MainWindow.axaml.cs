@@ -37,11 +37,6 @@ public partial class MainWindow : Window
         ModelComboBox.SelectedIndex = 0;
 
         FileQueueListBox.ItemsSource = FilesToConvert;
-
-        UseLlmCheckBox.IsCheckedChanged += (s, e) =>
-        {
-            LlmModelComboBox.IsEnabled = UseLlmCheckBox.IsChecked == true;
-        };
     }
 
     private void SetupDragDrop()
@@ -198,17 +193,12 @@ public partial class MainWindow : Window
             var languageItem = LanguageComboBox.SelectedItem as ComboBoxItem;
             var language = languageItem?.Tag?.ToString() ?? "auto";
 
-            var llmModelItem = LlmModelComboBox.SelectedItem as ComboBoxItem;
-            var llmModel = llmModelItem?.Content?.ToString() ?? "phi3:latest";
-
             var options = new TranscriptionPipelineOptions
             {
                 AppPath = AppRootPath,
                 Model = SelectedModel,
                 Language = language,
-                UseVad = UseVadCheckBox.IsChecked == true,
-                UseLlmRefinement = UseLlmCheckBox.IsChecked == true,
-                LlmModel = llmModel
+                UseVad = UseVadCheckBox.IsChecked == true
             };
 
             if (DependencyChecker.FindModelProblem(SelectedModel, language) is string problem)
@@ -345,8 +335,6 @@ public partial class MainWindow : Window
         ModelComboBox.IsEnabled = enabled;
         LanguageComboBox.IsEnabled = enabled;
         UseVadCheckBox.IsEnabled = enabled;
-        UseLlmCheckBox.IsEnabled = enabled;
-        LlmModelComboBox.IsEnabled = enabled && UseLlmCheckBox.IsChecked == true;
     }
 
     private void About_Click(object? sender, RoutedEventArgs e)

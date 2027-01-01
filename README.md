@@ -20,14 +20,12 @@ WhatHuh comes from the frustration of there not being an easy way to get or crea
 - **Cohere Transcribe** - The most accurate choice, run by WhatHuh's own GPU code, with no Python or CUDA toolkit to install
 - **Voice Activity Detection (VAD)** - Silero VAD helps remove text the models make up over silence
 - **Multiple Whisper Backends** - Automatically uses CUDA, Vulkan, CoreML, OpenVINO, or CPU
-- **LLM Refinement** - Optional Ollama integration to clean up transcripts
 - **Optional Audio Filter** - FFmpeg noise reduction and normalization (`--audio-filter`)
 - **Native AOT** - Self-contained executables with no runtime dependency
 
 ## Requirements
 
 - **[FFmpeg](https://ffmpeg.org/)** - Must be installed and available in PATH
-- **[Ollama](https://ollama.com/)** (optional) - For LLM transcript refinement
 
 ## CLI Usage
 
@@ -48,8 +46,6 @@ WhatHuh comes from the frustration of there not being an easy way to get or crea
 | `--language` | `-l` | auto | Language code or 'auto' for detection |
 | `--no-vad` | `-n` | false | Don't use voice detection to remove made-up text |
 | `--audio-filter` | | false | Filter noise from the audio first (usually less accurate) |
-| `--refine` | `-r` | false | Enable LLM refinement via Ollama |
-| `--llm-model` | | phi3:mini | LLM model for refinement |
 | `--beam-size` | `-b` | 1 | Whisper beam size. Above 1 is slower and was less accurate on most of the TV episodes tried |
 
 ### Setup Options
@@ -60,7 +56,6 @@ WhatHuh comes from the frustration of there not being an easy way to get or crea
 | `--ffmpeg` | `-f` | Check FFmpeg availability |
 | `--vad` | `-v` | Download Silero VAD model |
 | `--whisper` | `-w` | Download specified speech model |
-| `--ollama` | | Check Ollama availability |
 
 ### Examples
 
@@ -80,11 +75,8 @@ whathuh -t video.mp4 -l en -n
 # Transcribe entire folder with medium model
 whathuh -t "C:\Videos" -m medium
 
-# Transcribe MKV files with LLM refinement
-whathuh -t *.mkv -r
-
-# Transcribe entire folder, use large-v3 model, English language, and LLM refinement with llama3.2
-whathuh -t F:\Temp\ -m large-v3 -l en -r --llm-model llama3.2:latest
+# Transcribe MKV files in English with large-v3 model
+whathuh -t *.mkv -m large-v3 -l en
 
 # Setup all dependencies
 whathuh -s -a
@@ -132,23 +124,6 @@ For Whisper, Whisper.net automatically selects the best available runtime:
 ## Voice Activity Detection
 
 The model hears the whole recording, in pieces of up to 28 seconds cut at quiet moments. Silero VAD then checks the result: stock phrases the models tend to make up, such as "Thank you.", are removed where no speech was detected. Other lines are always kept, because voice detection can miss quiet or shouted dialogue.
-
-## LLM Refinement (Optional)
-
-For possibly better results, enable LLM refinement with Ollama.
-I really need to stress that this isn't always perfect and results vary widely based on model and on the text it is working with. 
-
-With that said:
-
-1. Install [Ollama](https://ollama.ai)
-2. Pull a model: `ollama pull phi3:mini`
-3. Enable refinement in GUI or use `--refine` in CLI
-
-The LLM corrects:
-- Spelling and grammar errors
-- Disfluencies (um, uh, you know)
-- Acronym capitalization
-- Homophones
 
 ## Building from Source
 
