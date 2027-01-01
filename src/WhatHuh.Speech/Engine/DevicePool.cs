@@ -101,10 +101,9 @@ internal sealed class DevicePool : IDisposable
         long missing = arena!.Missing(offset, size);
         if (missing > 0)
         {
-            if (arena.Mapped + missing > Reserved && only.IdleMapped(arena) >= IdleBeforeReclaim && !gpu.Capturing)
+            if (arena.Mapped + missing > Reserved && only.IdleMapped(arena) >= IdleBeforeReclaim)
             {
                 // Freed pieces may still be in use by queued work, so everything queued must finish before their VRAM goes.
-                // (Never while capturing: freed pieces are what the captured work, not yet run, will use.)
                 gpu.Synchronize();
                 only.UnmapFree(arena);
                 missing = arena.Missing(offset, size);

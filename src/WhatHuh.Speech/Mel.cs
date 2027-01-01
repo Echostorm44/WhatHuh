@@ -2,16 +2,16 @@ using System.Numerics;
 
 namespace WhatHuh.Speech;
 
-/// <summary>The log-mel spectrograms the two encoders were trained on, from 16 kHz samples.</summary>
+/// <summary>The log-mel spectrogram the encoder was trained on, from 16 kHz samples.</summary>
 internal static class Mel
 {
     private const int Fft = 512, Bins = 257, Hop = 160, Window = 400;
 
     // |STFT|^2, centred frames, the 400-sample window in the middle of each 512.
-    private static float[][] Power(float[] x, bool periodic, bool reflect, int frames)
+    private static float[][] Power(float[] x, int frames)
     {
         double[] window = new double[Window];
-        for (int i = 0; i < Window; i++) window[i] = 0.5 - 0.5 * Math.Cos(2 * Math.PI * i / (periodic ? Window : Window - 1));
+        for (int i = 0; i < Window; i++) window[i] = 0.5 - 0.5 * Math.Cos(2 * Math.PI * i / (Window - 1));
         var result = new float[frames][];
         Parallel.For(0, frames, f =>
         {
@@ -19,7 +19,6 @@ internal static class Mel
             for (int i = 0; i < Window; i++)
             {
                 int at = f * Hop - Fft / 2 + (Fft - Window) / 2 + i;
-                if (reflect) { if (at < 0) at = -at; if (at >= x.Length) at = 2 * (x.Length - 1) - at; }
                 z[i + (Fft - Window) / 2] = at >= 0 && at < x.Length ? x[at] * window[i] : 0;
             }
             Transform(z);
@@ -61,7 +60,7 @@ internal static class Mel
         emphasised[0] = x[0];
         for (int i = 1; i < x.Length; i++) emphasised[i] = x[i] - 0.97f * x[i - 1];
         frames = x.Length / Hop;
-        float[][] power = Power(emphasised, periodic: false, reflect: false, frames);
+        float[][] power = Power(emphasised, frames);
         float[] y = new float[frames * mels];
         int count = frames;
         Parallel.For(0, mels, m =>
@@ -102,34 +101,5 @@ internal static class Mel
             }
         }
         return bank;
-    }
-
-    /// <summary>Granite's: torchaudio's MelSpectrogram (HTK, 80 bands), log10 within 8 of the peak, two frames stacked. [frames][160].</summary>
-    public static float[] Granite(float[] x, out int frames)
-    {
-        const int mels = 80;
-        double ToMel(double f) => 2595 * Math.Log10(1 + f / 700);
-        double[] points = [.. Enumerable.Range(0, mels + 2).Select(i => 700 * (Math.Pow(10, ToMel(8000) * i / (mels + 1) / 2595) - 1))];
-        int all = x.Length / Hop + 1, even = all / 2 * 2;
-        float[][] power = Power(x, periodic: true, reflect: true, all);
-        float[] y = new float[all * mels];
-        Parallel.For(0, all, f =>
-        {
-            for (int m = 0; m < mels; m++)
-            {
-                double sum = 0;
-                for (int b = 0; b < Bins; b++)
-                {
-                    double hz = 8000.0 * b / (Bins - 1);
-                    double weight = Math.Min((hz - points[m]) / (points[m + 1] - points[m]), (points[m + 2] - hz) / (points[m + 2] - points[m + 1]));
-                    if (weight > 0) sum += weight * power[f][b];
-                }
-                y[f * mels + m] = (float)Math.Log10(Math.Max(sum, 1e-10));
-            }
-        });
-        float floor = y.Max() - 8;
-        for (int i = 0; i < y.Length; i++) y[i] = Math.Max(y[i], floor) / 4 + 1;
-        frames = even / 2;
-        return y[..(even * mels)];
     }
 }

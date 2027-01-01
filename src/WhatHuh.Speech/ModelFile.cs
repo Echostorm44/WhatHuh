@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using System.Text;
 using System.Text.Json;
 
 namespace WhatHuh.Speech;
@@ -93,41 +92,6 @@ internal sealed class ModelFile : IDisposable
             BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(i * 2), (ushort)(up ? kept + 1 : kept));
         }
         return bytes;
-    }
-
-    /// <summary>Writes bfloat16 tensors one at a time, so the whole model is never in memory.</summary>
-    public static void Write(string path, IReadOnlyList<(string Name, long[] Shape, Func<byte[]> Bytes)> tensors,
-        CancellationToken cancel)
-    {
-        var header = new StringBuilder("{");
-        long total = 0;
-        foreach ((string name, long[] shape, _) in tensors)
-        {
-            long bytes = shape.Aggregate(2L, (product, d) => product * d);
-            header.Append(total == 0 ? "" : ",").Append($"\"{name}\":{{\"dtype\":\"BF16\",\"shape\":[{string.Join(',', shape)}],\"data_offsets\":[{total},{total + bytes}]}}");
-            total += bytes;
-        }
-        header.Append('}');
-        while (header.Length % 8 != 0)
-        {
-            header.Append(' ');
-        }
-
-        using var output = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20);
-        Span<byte> size = stackalloc byte[8];
-        BinaryPrimitives.WriteInt64LittleEndian(size, header.Length);
-        output.Write(size);
-        output.Write(Encoding.ASCII.GetBytes(header.ToString()));
-        foreach ((string name, long[] shape, Func<byte[]> read) in tensors)
-        {
-            cancel.ThrowIfCancellationRequested();
-            byte[] bytes = read();
-            if (bytes.Length != shape.Aggregate(2L, (product, d) => product * d))
-            {
-                throw new InvalidDataException($"{name} isn't the size its shape says.");
-            }
-            output.Write(bytes);
-        }
     }
 
     public void Dispose() => stream.Dispose();

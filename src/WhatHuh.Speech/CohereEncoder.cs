@@ -79,7 +79,7 @@ internal sealed class CohereEncoder : IDisposable
     private DeviceBuffer Copy(DeviceBuffer x, int rows)
     {
         DeviceBuffer copy = g.F.Rent((long)rows * Width);
-        g.Kernels.Unary(g.Stream, UnaryOp.Copy, x, DType.F32, copy, DType.F32, (long)rows * Width);
+        g.Kernels.Unary(g.Stream, UnaryOp.Copy, x, copy, (long)rows * Width);
         return copy;
     }
 

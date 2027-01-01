@@ -169,10 +169,10 @@ public class Program
         WhatHuh - Video Transcription Tool
         
         A powerful CLI tool for transcribing video files to SRT subtitles using Cohere
-        Transcribe, OpenAI's Whisper or NVIDIA's Canary.
+        Transcribe or OpenAI's Whisper.
         
         FEATURES:
-          • Automatic speech recognition with Cohere Transcribe, many sizes of Whisper, or Canary
+          • Automatic speech recognition with Cohere Transcribe or many sizes of Whisper
           • Voice Activity Detection (VAD) for improved accuracy
           • Optional LLM refinement via Ollama for better transcription quality
           • Batch processing of multiple files or entire directories
@@ -209,7 +209,6 @@ public class Program
           large-v2    ~2.9 GB   Large Whisper (improved)
           large-v3    ~2.9 GB   Best of Whisper, 99 languages
           cohere      ~4.3 GB   Most accurate, 14 languages, NVIDIA RTX 30 series or newer
-          canary      ~5.6 GB   English only, less accurate than large-v3, NVIDIA RTX 30 series or newer
         
         ══════════════════════════════════════════════════════════════════════════════
         SETUP COMMAND (-s, setup)
@@ -625,7 +624,6 @@ public class Program
         table.AddRow("large-v2", "~2.9 GB", "Large Whisper (improved)");
         table.AddRow("large-v3", "~2.9 GB", "Best of Whisper, 99 languages");
         table.AddRow("cohere", "~4.3 GB", "Most accurate, 14 languages, NVIDIA RTX 30 series or newer");
-        table.AddRow("canary", "~5.6 GB", "English only, less accurate than large-v3, NVIDIA RTX 30 series or newer");
         AnsiConsole.Write(table);
     }
 

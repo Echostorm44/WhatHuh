@@ -5,25 +5,22 @@ namespace WhatHuh.Speech;
 /// <summary>One NVIDIA GPU as the driver describes it, read without creating a context (which would cost VRAM).</summary>
 internal sealed record GpuInfo(int Ordinal, string Name, int Major, int Minor, long TotalBytes, int Multiprocessors)
 {
-    /// <summary>Ampere, the RTX 30 series: the first with bfloat16, which the language model runs in.</summary>
+    /// <summary>Ampere, the RTX 30 series: the first with bfloat16, which the large weights are stored in.</summary>
     private const int MinimumCapability = 86;
 
     /// <summary>Whether the driver can map physical VRAM into reserved address ranges, which lets working memory grow in 2 MB steps.</summary>
     public bool VirtualMemory { get; init; }
 
-    /// <summary>The L2 cache, in bytes: how much of a multiply's inputs can be read once and used many times.</summary>
-    public long L2Bytes { get; init; }
-
     public bool Supported => Major * 10 + Minor >= MinimumCapability;
 }
 
-/// <summary>What was found when looking for a GPU Canary can use: one of them, or in plain words what's wrong.</summary>
+/// <summary>What was found when looking for a GPU Cohere Transcribe can use: one of them, or in plain words what's wrong.</summary>
 internal sealed record GpuReport(GpuInfo? Best, string? Problem);
 
 /// <summary>Finds NVIDIA GPUs through the driver. Never throws.</summary>
 internal static unsafe class GpuDetection
 {
-    private const string Needs = "Canary needs an NVIDIA RTX 30 series or newer";
+    private const string Needs = "Cohere Transcribe needs an NVIDIA RTX 30 series or newer";
 
     public static GpuReport Detect()
     {
@@ -48,7 +45,7 @@ internal static unsafe class GpuDetection
         }
         catch (EntryPointNotFoundException)
         {
-            return new GpuReport(null, "The NVIDIA driver is too old for Canary. Update it from nvidia.com.");
+            return new GpuReport(null, "The NVIDIA driver is too old for Cohere Transcribe. Update it from nvidia.com.");
         }
         catch (CudaException e)
         {
@@ -72,7 +69,6 @@ internal static unsafe class GpuDetection
             (long)total,
             Attribute(device, CuDeviceAttribute.MultiprocessorCount))
         {
-            L2Bytes = Attribute(device, CuDeviceAttribute.L2CacheSize),
             VirtualMemory = Attribute(device, CuDeviceAttribute.VirtualMemoryManagementSupported) != 0,
         };
     }
@@ -101,12 +97,6 @@ internal sealed unsafe class GpuContext : IDisposable
     }
 
     public GpuInfo Device { get; }
-
-    /// <summary>
-    /// Whether work is being captured into a graph (see <see cref="GpuGraph"/>): nothing queued runs until the graph
-    /// is launched, so nothing may wait on the GPU meanwhile, nor take back memory captured work will use.
-    /// </summary>
-    public bool Capturing { get; internal set; }
 
     public static GpuContext Open(GpuInfo device)
     {
@@ -430,41 +420,6 @@ internal sealed unsafe class VirtualArena : IDisposable
     }
 }
 
-/// <summary>Page-locked host memory, which the GPU can copy from directly and asynchronously. Allocated directly, never pooled.</summary>
-internal sealed unsafe class PinnedBuffer : IDisposable
-{
-    private readonly GpuContext gpu;
-    private void* pointer;
-
-    public PinnedBuffer(GpuContext gpu, int bytes)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(bytes);
-        this.gpu = gpu;
-        Length = bytes;
-        gpu.Bind();
-        void* allocated;
-        Cuda.Check(Cuda.MemHostAlloc(&allocated, (nuint)bytes, Cuda.HostAllocPortable), $"Allocating {Units.Bytes(bytes)} of pinned memory");
-        pointer = allocated;
-    }
-
-    public int Length { get; }
-
-    public void* Pointer => pointer != null ? pointer : throw new ObjectDisposedException(nameof(PinnedBuffer));
-
-    public Span<byte> Span => new(Pointer, Length);
-
-    public void Dispose()
-    {
-        if (pointer == null)
-        {
-            return;
-        }
-        gpu.Bind();
-        Cuda.MemFreeHost(pointer);
-        pointer = null;
-    }
-}
-
 /// <summary>An ordered queue of GPU work. Work on different streams can overlap, which is how copies hide behind compute.</summary>
 internal sealed unsafe class GpuStream : IDisposable
 {
@@ -532,132 +487,6 @@ internal sealed unsafe class GpuStream : IDisposable
         gpu.Bind();
         Cuda.StreamDestroy(stream);
         stream = 0;
-    }
-}
-
-/// <summary>
-/// Work captured from a stream once, launched whole as often as wanted: the GPU starts each kernel straight after the
-/// last rather than waiting on the driver to hand it over.
-/// </summary>
-internal sealed unsafe class GpuGraph : IDisposable
-{
-    private nint graph;
-    private nint exec;
-
-    private GpuGraph(nint graph, nint exec)
-    {
-        this.graph = graph;
-        this.exec = exec;
-    }
-
-    /// <summary>
-    /// Captures what <paramref name="work"/> queues on the stream (it runs nothing while captured). Relaxed, so a
-    /// pool may still map more memory while it captures.
-    /// </summary>
-    public static GpuGraph Capture(GpuContext gpu, GpuStream stream, Action work)
-    {
-        Cuda.Check(Cuda.StreamBeginCapture(stream.Handle, Cuda.CaptureModeRelaxed), "Starting a capture");
-        nint graph = 0;
-        gpu.Capturing = true;
-        try
-        {
-            work();
-        }
-        finally
-        {
-            gpu.Capturing = false;
-            Cuda.Check(Cuda.StreamEndCapture(stream.Handle, &graph), "Ending a capture");
-        }
-        nint exec = 0;
-        Cuda.Check(Cuda.GraphInstantiate(&exec, graph, 0), "Preparing a captured graph");
-        return new GpuGraph(graph, exec);
-    }
-
-    /// <summary>
-    /// Captures <paramref name="work"/> again and puts it in place of what this graph holds: when it's the same work
-    /// with new arguments (the next token's pass through a language model), the graph ready to launch is updated in
-    /// place, far quicker than preparing a new one; otherwise a new one is prepared. Launches already queued run as
-    /// they were captured.
-    /// </summary>
-    public void Recapture(GpuContext gpu, GpuStream stream, Action work)
-    {
-        Cuda.Check(Cuda.StreamBeginCapture(stream.Handle, Cuda.CaptureModeRelaxed), "Starting a capture");
-        nint captured = 0;
-        gpu.Capturing = true;
-        try
-        {
-            work();
-        }
-        finally
-        {
-            gpu.Capturing = false;
-            Cuda.Check(Cuda.StreamEndCapture(stream.Handle, &captured), "Ending a capture");
-        }
-        byte* info = stackalloc byte[24];
-        if (Cuda.GraphExecUpdate(exec, captured, info) != CuResult.Success)
-        {
-            Cuda.GraphExecDestroy(exec);
-            nint fresh = 0;
-            Cuda.Check(Cuda.GraphInstantiate(&fresh, captured, 0), "Preparing a captured graph");
-            exec = fresh;
-        }
-        Cuda.GraphDestroy(graph);
-        graph = captured;
-    }
-
-    public void Launch(GpuStream stream) => Cuda.Check(Cuda.GraphLaunch(exec, stream.Handle), "Launching a graph");
-
-    public void Dispose()
-    {
-        if (exec != 0)
-        {
-            Cuda.GraphExecDestroy(exec);
-            exec = 0;
-        }
-        if (graph != 0)
-        {
-            Cuda.GraphDestroy(graph);
-            graph = 0;
-        }
-    }
-}
-
-/// <summary>A marker in a stream: wait on it to know everything queued before it has finished.</summary>
-internal sealed unsafe class GpuEvent : IDisposable
-{
-    private readonly GpuContext gpu;
-    private nint handle;
-
-    public GpuEvent(GpuContext gpu)
-    {
-        this.gpu = gpu;
-        gpu.Bind();
-        nint created;
-        Cuda.Check(Cuda.EventCreate(&created, Cuda.EventDisableTiming), "Creating a GPU event");
-        handle = created;
-    }
-
-    public void Record(GpuStream stream)
-    {
-        gpu.Bind();
-        Cuda.Check(Cuda.EventRecord(handle, stream.Handle), "Recording a GPU event");
-    }
-
-    public void Wait()
-    {
-        gpu.Bind();
-        Cuda.Check(Cuda.EventSynchronize(handle), "Waiting for a GPU event");
-    }
-
-    public void Dispose()
-    {
-        if (handle == 0)
-        {
-            return;
-        }
-        gpu.Bind();
-        Cuda.EventDestroy(handle);
-        handle = 0;
     }
 }
 

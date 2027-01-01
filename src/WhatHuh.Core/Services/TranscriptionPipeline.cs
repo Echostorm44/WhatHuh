@@ -49,12 +49,9 @@ public class TranscriptionPipeline : IDisposable
         cancellationToken.ThrowIfCancellationRequested();
 
         status?.Report($"Loading {Options.Model.DisplayName}...");
-        Transcriber = Options.Model.Engine switch
-        {
-            SpeechEngine.Canary => new CanaryTranscriptionService(modelPath),
-            SpeechEngine.Cohere => new CohereTranscriptionService(modelPath, Options.Language),
-            _ => new WhisperTranscriptionService(modelPath, Options.Model.EnumType, Options.Language, Options.BeamSize)
-        };
+        Transcriber = Options.Model.Engine == SpeechEngine.Cohere
+            ? new CohereTranscriptionService(modelPath, Options.Language)
+            : new WhisperTranscriptionService(modelPath, Options.Model.EnumType, Options.Language, Options.BeamSize);
         status?.Report($"Model loaded (Runtime: {Transcriber.Runtime})");
 
         if (Options.UseVad)

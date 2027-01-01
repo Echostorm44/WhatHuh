@@ -108,7 +108,6 @@ Models are downloaded automatically on first use. **Use Cohere if you have the G
 | Medium | High accuracy, significant resources |
 | Large-v3 | The best of Whisper, 99 languages, requires significant VRAM |
 | Cohere | Best accuracy and word timing, 14 languages, NVIDIA RTX 30 series or newer on Windows |
-| Canary | English only, NVIDIA RTX 30 series or newer on Windows. Less accurate than Large-v3 |
 
 Words that differ from the official subtitles, on average over five TV episodes (official subtitles often shorten what's said, so none can reach zero):
 
@@ -116,7 +115,6 @@ Words that differ from the official subtitles, on average over five TV episodes 
 |-------|-------------------|
 | Cohere | 6.7% |
 | Large-v3 | 8.1% |
-| Canary | 10.6% |
 
 Cohere Transcribe 2 understands English, French, German, Italian, Spanish, Portuguese, Greek, Dutch, Polish, Arabic, Vietnamese, Chinese, Japanese and Korean. It needs about 5 GB of VRAM, and a 4.3 GB download from its maker.
 
@@ -173,7 +171,6 @@ dotnet run --project src/WhatHuh.Cli -- --help
 
 - [Whisper.net](https://github.com/sandrohanea/whisper.net) by Sandro Hanea
 - [Cohere Transcribe](https://huggingface.co/CohereLabs/cohere-transcribe-2.0) by Cohere Labs
-- [Canary-Qwen](https://huggingface.co/nvidia/canary-qwen-2.5b) by NVIDIA, with word timing from [Granite Speech](https://huggingface.co/ibm-granite/granite-speech-5.0-2b) by IBM
 - [Silero VAD](https://github.com/snakers4/silero-vad) by Silero Team
 - [Spectre.Console](https://spectreconsole.net/)
 - [AvaloniaUI](https://avaloniaui.net/)

@@ -21,13 +21,9 @@ internal enum CuResult
 /// <summary>Device attributes, numbered as in cuda.h's CUdevice_attribute.</summary>
 internal enum CuDeviceAttribute
 {
-    MaxThreadsPerBlock = 1,
-    MaxSharedMemoryPerBlock = 8,
     MultiprocessorCount = 16,
-    L2CacheSize = 38,
     ComputeCapabilityMajor = 75,
     ComputeCapabilityMinor = 76,
-    MaxSharedMemoryPerBlockOptin = 97,
     VirtualMemoryManagementSupported = 102,
 }
 
@@ -59,16 +55,14 @@ internal sealed class CudaException(string operation, CuResult result)
 }
 
 /// <summary>
-/// The CUDA driver API, straight from nvcuda.dll, which every NVIDIA driver installs. Canary uses nothing else from
+/// The CUDA driver API, straight from nvcuda.dll, which every NVIDIA driver installs. Cohere Transcribe uses nothing else from
 /// NVIDIA at runtime: no runtime library, no cuBLAS, no cuDNN, so there's nothing NVIDIA-shaped to ship or to break.
 /// </summary>
 internal static unsafe partial class Cuda
 {
     private const string Library = "nvcuda";
 
-    public const uint HostAllocPortable = 0x01;
     public const uint StreamNonBlocking = 0x01;
-    public const uint EventDisableTiming = 0x02;
 
     public static void Check(CuResult result, string operation)
     {
@@ -107,9 +101,6 @@ internal static unsafe partial class Cuda
     [LibraryImport(Library, EntryPoint = "cuInit")]
     public static partial CuResult Init(uint flags);
 
-    [LibraryImport(Library, EntryPoint = "cuDriverGetVersion")]
-    public static partial CuResult DriverGetVersion(int* version);
-
     [LibraryImport(Library, EntryPoint = "cuGetErrorName")]
     private static partial CuResult GetErrorName(CuResult error, byte** text);
 
@@ -124,9 +115,6 @@ internal static unsafe partial class Cuda
 
     [LibraryImport(Library, EntryPoint = "cuDeviceGetName")]
     public static partial CuResult DeviceGetName(byte* name, int length, int device);
-
-    [LibraryImport(Library, EntryPoint = "cuDeviceGetPCIBusId")]
-    public static partial CuResult DeviceGetPciBusId(byte* busId, int length, int device);
 
     [LibraryImport(Library, EntryPoint = "cuDeviceGetAttribute")]
     public static partial CuResult DeviceGetAttribute(int* value, CuDeviceAttribute attribute, int device);
@@ -161,12 +149,6 @@ internal static unsafe partial class Cuda
     [LibraryImport(Library, EntryPoint = "cuMemFree_v2")]
     public static partial CuResult MemFree(ulong pointer);
 
-    [LibraryImport(Library, EntryPoint = "cuMemHostAlloc")]
-    public static partial CuResult MemHostAlloc(void** pointer, nuint bytes, uint flags);
-
-    [LibraryImport(Library, EntryPoint = "cuMemFreeHost")]
-    public static partial CuResult MemFreeHost(void* pointer);
-
     [LibraryImport(Library, EntryPoint = "cuMemcpyHtoDAsync_v2")]
     public static partial CuResult MemcpyHtoDAsync(ulong destination, void* source, nuint bytes, nint stream);
 
@@ -182,18 +164,6 @@ internal static unsafe partial class Cuda
     [LibraryImport(Library, EntryPoint = "cuStreamSynchronize")]
     public static partial CuResult StreamSynchronize(nint stream);
 
-    [LibraryImport(Library, EntryPoint = "cuEventCreate")]
-    public static partial CuResult EventCreate(nint* cudaEvent, uint flags);
-
-    [LibraryImport(Library, EntryPoint = "cuEventRecord")]
-    public static partial CuResult EventRecord(nint cudaEvent, nint stream);
-
-    [LibraryImport(Library, EntryPoint = "cuEventSynchronize")]
-    public static partial CuResult EventSynchronize(nint cudaEvent);
-
-    [LibraryImport(Library, EntryPoint = "cuEventDestroy_v2")]
-    public static partial CuResult EventDestroy(nint cudaEvent);
-
     [LibraryImport(Library, EntryPoint = "cuModuleLoadData")]
     public static partial CuResult ModuleLoadData(nint* module, void* image);
 
@@ -202,9 +172,6 @@ internal static unsafe partial class Cuda
 
     [LibraryImport(Library, EntryPoint = "cuModuleGetFunction")]
     public static partial CuResult ModuleGetFunction(nint* function, nint module, byte* name);
-
-    [LibraryImport(Library, EntryPoint = "cuFuncSetAttribute")]
-    public static partial CuResult FuncSetAttribute(nint function, int attribute, int value);
 
     [LibraryImport(Library, EntryPoint = "cuMemAddressReserve")]
     public static partial CuResult MemAddressReserve(ulong* pointer, nuint size, nuint alignment, ulong address, ulong flags);
@@ -236,30 +203,4 @@ internal static unsafe partial class Cuda
         uint gridX, uint gridY, uint gridZ,
         uint blockX, uint blockY, uint blockZ,
         uint sharedBytes, nint stream, void** parameters, void** extra);
-
-    // Graphs: work captured from a stream once and launched whole.
-    public const int CaptureModeRelaxed = 2;
-
-    [LibraryImport(Library, EntryPoint = "cuStreamBeginCapture_v2")]
-    public static partial CuResult StreamBeginCapture(nint stream, int mode);
-
-    [LibraryImport(Library, EntryPoint = "cuStreamEndCapture")]
-    public static partial CuResult StreamEndCapture(nint stream, nint* graph);
-
-    [LibraryImport(Library, EntryPoint = "cuGraphInstantiateWithFlags")]
-    public static partial CuResult GraphInstantiate(nint* exec, nint graph, ulong flags);
-
-    [LibraryImport(Library, EntryPoint = "cuGraphLaunch")]
-    public static partial CuResult GraphLaunch(nint exec, nint stream);
-
-    [LibraryImport(Library, EntryPoint = "cuGraphExecDestroy")]
-    public static partial CuResult GraphExecDestroy(nint exec);
-
-    [LibraryImport(Library, EntryPoint = "cuGraphDestroy")]
-    public static partial CuResult GraphDestroy(nint graph);
-
-    // Puts a newly captured graph's parameters into an executable one of the same shape; resultInfo is
-    // CUgraphExecUpdateResultInfo (a result code, then the two nodes it names), 24 bytes.
-    [LibraryImport(Library, EntryPoint = "cuGraphExecUpdate_v2")]
-    public static partial CuResult GraphExecUpdate(nint exec, nint graph, void* resultInfo);
 }

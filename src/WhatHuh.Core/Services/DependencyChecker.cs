@@ -126,27 +126,17 @@ public static class DependencyChecker
     }
 
     /// <summary>Why the chosen model can't be used here, or null if it can.</summary>
-    public static string? FindModelProblem(WhisperModelOption model, string language = "auto") => model.Engine switch
-    {
-        SpeechEngine.Canary => CanaryTranscriptionService.FindProblem(language),
-        SpeechEngine.Cohere => CohereTranscriptionService.FindProblem(language),
-        _ => null
-    };
+    public static string? FindModelProblem(WhisperModelOption model, string language = "auto") =>
+        model.Engine == SpeechEngine.Cohere ? CohereTranscriptionService.FindProblem(language) : null;
 
     /// <summary>Downloads a model, or throws saying why it couldn't.</summary>
-    /// <param name="status">What it's doing: Canary has two parts to download, and is then put together.</param>
     public static async Task DownloadModelAsync(string appPath, WhisperModelOption model, IProgress<string>? status = null,
         IProgress<(long Downloaded, long Total)>? progress = null, CancellationToken cancellationToken = default)
     {
-        var path = Path.Combine(appPath, model.FileName);
-        switch (model.Engine)
+        if (model.Engine == SpeechEngine.Cohere)
         {
-            case SpeechEngine.Canary:
-                await CanaryModel.DownloadAsync(path, status, progress, cancellationToken);
-                return;
-            case SpeechEngine.Cohere:
-                await CohereModel.DownloadAsync(path, status, progress, cancellationToken);
-                return;
+            await CohereModel.DownloadAsync(Path.Combine(appPath, model.FileName), status, progress, cancellationToken);
+            return;
         }
 
         status?.Report($"Downloading {model.DisplayName}");

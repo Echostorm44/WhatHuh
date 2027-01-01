@@ -11,13 +11,12 @@ internal sealed class EncoderWeights : IDisposable
     private readonly DeviceMemory memory;
     private readonly Dictionary<string, (long Offset, long Bytes)> parts = [];
 
-    /// <param name="wide">A large matrix that isn't multiplied by, so has to be float32.</param>
-    public EncoderWeights(Gpu g, Dictionary<string, float[]> host, Func<string, bool>? wide = null)
+    public EncoderWeights(Gpu g, Dictionary<string, float[]> host)
     {
         long total = 0;
         foreach ((string name, float[] values) in host)
         {
-            bool packed = values.Length >= LeastPacked && wide?.Invoke(name) != true;
+            bool packed = values.Length >= LeastPacked;
             long bytes = values.Length * (packed ? sizeof(ushort) : (long)sizeof(float));
             parts[name] = (total, bytes);
             total += (bytes + 255) / 256 * 256;

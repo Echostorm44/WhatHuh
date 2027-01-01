@@ -6,11 +6,10 @@ namespace WhatHuh.Core.Models;
 public enum SpeechEngine
 {
     Whisper,
-    Canary,
     Cohere,
 }
 
-/// <summary>A speech model to choose from: a size of Whisper, NVIDIA's Canary or Cohere Transcribe.</summary>
+/// <summary>A speech model to choose from: Cohere Transcribe or a size of Whisper.</summary>
 public class WhisperModelOption
 {
     public SpeechEngine Engine { get; set; }
@@ -33,6 +32,5 @@ public class WhisperModelOption
         new WhisperModelOption { EnumType = GgmlType.LargeV2, DisplayName = "Large v2", FileName = "ggml-lg2.bin", ExpectedSizeBytes = 3_090_000_000 },
         new WhisperModelOption { EnumType = GgmlType.LargeV3, DisplayName = "Large v3", FileName = "ggml-lgv3.bin", ExpectedSizeBytes = 3_090_000_000 },
         new WhisperModelOption { Engine = SpeechEngine.Cohere, DisplayName = "Cohere Transcribe 2 (most accurate, RTX 30+)", FileName = "cohere-transcribe-2.0.safetensors", ExpectedSizeBytes = CohereModel.DownloadBytes },
-        new WhisperModelOption { Engine = SpeechEngine.Canary, DisplayName = "Canary Qwen 2.5B (English, RTX 30+)", FileName = "canary-qwen-2.5b.safetensors", ExpectedSizeBytes = CanaryModel.DownloadBytes },
     ];
 }

@@ -9,7 +9,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="qwen-merges.txt.gz" LogicalName="qwen-merges.txt.gz" />
     <EmbeddedResource Include="cohere-pieces.json.gz" LogicalName="cohere-pieces.json.gz" />
     <EmbeddedResource Include="cohere-timing-pieces.json.gz" LogicalName="cohere-timing-pieces.json.gz" />
   </ItemGroup>

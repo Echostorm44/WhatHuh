@@ -26,7 +26,7 @@ public abstract class ClipTranscriptionService : ITranscriptionService
     /// How much is heard on either side of a chunk, so that its first and last words are heard as well as the rest. What's said
     /// there is left for the chunk it belongs to.
     /// </summary>
-    protected virtual float OverlapSeconds => 0;
+    private const float OverlapSeconds = 2.5f;
 
     /// <param name="samples">Mono, at 16 kHz.</param>
     /// <returns>Words timed from the start of the samples.</returns>
@@ -56,7 +56,7 @@ public abstract class ClipTranscriptionService : ITranscriptionService
                 var offset = TimeSpan.FromSeconds(from);
                 var words = heard.Words
                     .Select(w => w with { Start = w.Start + offset, End = w.End + offset })
-                    .Where(w => OverlapSeconds == 0 || IsWithin(w, start, end))
+                    .Where(w => IsWithin(w, start, end))
                     .ToList();
 
                 // A word on the edge of two chunks can be timed a little differently in each

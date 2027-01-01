@@ -23,9 +23,6 @@ internal sealed class Gpu : IDisposable
         F = new Layers(Kernels, Stream, Pool);
     }
 
-    /// <summary>Room for the language model's values.</summary>
-    public DeviceBuffer RentBf16(long elements) => Pool.Rent(elements, DType.BF16);
-
     public void Return(params ReadOnlySpan<DeviceBuffer> buffers) => F.Return(buffers);
 
     public DeviceBuffer Upload(float[] values)
@@ -42,10 +39,7 @@ internal sealed class Gpu : IDisposable
         return values;
     }
 
-    public void Unary(UnaryOp op, DeviceBuffer x, long count) => Kernels.Unary(Stream, op, x, DType.F32, x, DType.F32, count);
-
-    public void Norm(DeviceBuffer x, DeviceBuffer y, int rows, int width, DeviceBuffer weight, DeviceBuffer bias) =>
-        Kernels.LayerNorm(Stream, x, weight, bias, y, rows, width, 1e-5f);
+    public void Unary(UnaryOp op, DeviceBuffer x, long count) => Kernels.Unary(Stream, op, x, x, count);
 
     public void Dispose()
     {

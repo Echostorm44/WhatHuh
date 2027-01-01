@@ -24,8 +24,6 @@ public sealed class CohereTranscriptionService(string modelPath, string language
 
     public override string Runtime => $"CUDA on the {Transcriber.DeviceName}";
 
-    protected override float OverlapSeconds => 2.5f;
-
     /// <summary>Why Cohere Transcribe can't be used here, or null if it can.</summary>
     public static string? FindProblem(string language) =>
         !IsAuto(language) && CohereTranscriber.FindLanguage(language) == null
