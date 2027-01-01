@@ -6,9 +6,10 @@ public readonly record struct SpokenWord(string Text, TimeSpan Start, TimeSpan? 
 {
     private static readonly TimeSpan UsualLength = TimeSpan.FromSeconds(0.6);
     private static readonly TimeSpan Linger = TimeSpan.FromSeconds(0.3);
+    private static readonly TimeSpan Longest = TimeSpan.FromSeconds(3);
 
     /// <summary>When a subtitle ending with this word can go: a moment after it's said, to let it be read.</summary>
-    public TimeSpan OffScreen => End + Linger ?? Start + UsualLength;
+    public TimeSpan OffScreen => End is not TimeSpan end ? Start + UsualLength : (end - Start < Longest ? end : Start + Longest) + Linger;
 }
 
 public class TranscriptionResult

@@ -4,7 +4,8 @@ namespace WhatHuh.Speech;
 public readonly record struct HeardWord(string Text, double Start, double End);
 
 /// <param name="IsSpaced">Whether the words have spaces between them. In Chinese and Japanese they are a few characters each, with none.</param>
-public sealed record HeardText(List<HeardWord> Words, bool IsSpaced);
+/// <param name="Sureness">How sure the model is of the text, from 0 to 1: the probability it gave each token, on (geometric) average.</param>
+public sealed record HeardText(List<HeardWord> Words, bool IsSpaced, double Sureness);
 
 /// <summary>Cohere Transcribe 2, run on an NVIDIA GPU.</summary>
 public sealed class CohereTranscriber : IDisposable
@@ -82,12 +83,13 @@ public sealed class CohereTranscriber : IDisposable
         // Too short to hold a word, or for the spectrogram to be normalised.
         if (samples.Length < SampleRate / 10)
         {
-            return new([], true);
+            return new([], true, 1);
         }
         CohereEncoder.Heard heard = ears.Hear(samples);
         try
         {
-            List<int> tokens = Write(heard, Prompt(language), cancel);
+            Text text = Write(heard, Prompt(language), cancel);
+            List<int> tokens = text.Tokens;
             bool spaced = !IsUnspaced(tokenizer.Decode(tokens));
             string[] words = [.. Cut(tokens, spaced)];
             (double Start, double End)?[] times = timer.Time(heard, words);
@@ -99,7 +101,7 @@ public sealed class CohereTranscriber : IDisposable
                 (double start, double stop) = times[i] ?? (before, before);
                 result.Add(new HeardWord(words[i], start, stop));
             }
-            return new(result, spaced);
+            return new(result, spaced, Math.Exp(text.PerToken));
         }
         finally
         {
@@ -128,12 +130,10 @@ public sealed class CohereTranscriber : IDisposable
         }
     }
 
-    // Mostly Chinese characters or kana.
-    private static bool IsUnspaced(string text)
-    {
-        int letters = text.Count(char.IsLetter), unspaced = text.Count(c => c is >= '\u3040' and <= '\u30FF' or >= '\u3400' and <= '\u9FFF');
-        return unspaced * 2 > letters;
-    }
+    private static bool IsUnspaced(string text) => text.Count(IsUnspaced) * 2 > text.Count(char.IsLetter);
+
+    /// <summary>Whether it's a Chinese character or kana, which are written without spaces between words.</summary>
+    public static bool IsUnspaced(char c) => c is >= '\u3040' and <= '\u30FF' or >= '\u3400' and <= '\u9FFF';
 
     private sealed record Text(List<int> Tokens, double Score)
     {
@@ -141,7 +141,7 @@ public sealed class CohereTranscriber : IDisposable
     }
 
     // Beam search: the likeliest few texts are kept at every token, and the one likeliest for its length wins.
-    private List<int> Write(CohereEncoder.Heard heard, int[] prompt, CancellationToken cancel)
+    private Text Write(CohereEncoder.Heard heard, int[] prompt, CancellationToken cancel)
     {
         using var session = new CohereDecoder.Session(writer, heard, Beams, prompt.Length + MostTokens);
         float[] next = session.Read([.. prompt.SelectMany(token => Enumerable.Repeat(token, Beams))]);
@@ -199,7 +199,7 @@ public sealed class CohereTranscriber : IDisposable
             session.Rearrange([.. from]);
             next = session.Read([.. Enumerable.Range(0, Beams).Select(i => texts[Math.Min(i, texts.Count - 1)].Tokens[^1])]);
         }
-        return (done.Count > 0 ? done : texts).MaxBy(t => t.PerToken)!.Tokens;
+        return (done.Count > 0 ? done : texts).MaxBy(t => t.PerToken)!;
     }
 
     public void Dispose()

@@ -114,7 +114,7 @@ Words that differ from the official subtitles, on average over five TV episodes 
 
 | Model | Words that differ |
 |-------|-------------------|
-| Cohere | 6.5% |
+| Cohere | 6.7% |
 | Large-v3 | 8.1% |
 | Canary | 10.6% |
 

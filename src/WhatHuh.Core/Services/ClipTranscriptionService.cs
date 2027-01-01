@@ -22,6 +22,12 @@ public abstract class ClipTranscriptionService : ITranscriptionService
 
     public abstract string Runtime { get; }
 
+    /// <summary>
+    /// How much is heard on either side of a chunk, so that its first and last words are heard as well as the rest. What's said
+    /// there is left for the chunk it belongs to.
+    /// </summary>
+    protected virtual float OverlapSeconds => 0;
+
     /// <param name="samples">Mono, at 16 kHz.</param>
     /// <returns>Words timed from the start of the samples.</returns>
     protected abstract Transcript Transcribe(float[] samples, CancellationToken cancellationToken);
@@ -35,18 +41,45 @@ public abstract class ClipTranscriptionService : ITranscriptionService
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         var done = 0;
+        var lastEnd = TimeSpan.Zero;
+        // The sentence still being said where a chunk ends, which the next chunk carries on
+        var unfinished = new List<SpokenWord>();
+        var isSpaced = true;
         foreach (var chunk in chunks)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (chunk.StartSeconds is float start && chunk.EndSeconds is float end)
             {
-                var samples = await ReadSamplesAsync(audioFilePath, start, end);
+                var from = Math.Max(0, start - OverlapSeconds);
+                var samples = await ReadSamplesAsync(audioFilePath, from, end + OverlapSeconds);
                 var heard = await Task.Run(() => Transcribe(samples, cancellationToken), cancellationToken);
-                var offset = TimeSpan.FromSeconds(start);
+                var offset = TimeSpan.FromSeconds(from);
                 var words = heard.Words
                     .Select(w => w with { Start = w.Start + offset, End = w.End + offset })
+                    .Where(w => OverlapSeconds == 0 || IsWithin(w, start, end))
                     .ToList();
-                foreach (var subtitle in MakeSubtitles(words, heard.IsSpaced, TimeSpan.FromSeconds(end)))
+
+                // A word on the edge of two chunks can be timed a little differently in each
+                for (int i = 0; i < words.Count; i++)
+                {
+                    var word = words[i];
+                    var wordStart = word.Start > lastEnd ? word.Start : lastEnd;
+                    words[i] = word with { Start = wordStart, End = word.End < wordStart ? wordStart : word.End };
+                    lastEnd = words[i].End ?? wordStart;
+                }
+
+                if (words.Count > 0 && heard.IsSpaced != isSpaced)
+                {
+                    foreach (var subtitle in MakeSubtitles(unfinished, isSpaced, words[0].Start, true))
+                    {
+                        yield return subtitle;
+                    }
+                    isSpaced = heard.IsSpaced;
+                }
+
+                // Loops are collapsed before the words are cut up: a phrase stuck on repeat can run over several sentences
+                unfinished.AddRange(SubtitleCleaner.CollapseLoops(words));
+                foreach (var subtitle in MakeSubtitles(unfinished, isSpaced, TimeSpan.FromSeconds(end), done + 1 == chunks.Count))
                 {
                     yield return subtitle;
                 }
@@ -54,6 +87,12 @@ public abstract class ClipTranscriptionService : ITranscriptionService
 
             progress?.Report((double)++done / chunks.Count);
         }
+    }
+
+    private static bool IsWithin(SpokenWord word, float start, float end)
+    {
+        var middle = (word.Start + ((word.End ?? word.Start) - word.Start) / 2).TotalSeconds;
+        return middle >= start && middle < end;
     }
 
     private static async Task<float[]> ReadSamplesAsync(string audioFilePath, float startSeconds, float endSeconds)
@@ -71,35 +110,38 @@ public abstract class ClipTranscriptionService : ITranscriptionService
         return samples;
     }
 
-    private static IEnumerable<TranscriptionResult> MakeSubtitles(List<SpokenWord> words, bool isSpaced, TimeSpan chunkEnd)
+    /// <summary>Takes the finished sentences off the front of <paramref name="words"/>, or everything if nothing follows.</summary>
+    /// <param name="end">Nothing more is said before this.</param>
+    private static List<TranscriptionResult> MakeSubtitles(List<SpokenWord> words, bool isSpaced, TimeSpan end, bool isAll)
     {
-        // Before they're cut up: a phrase stuck on repeat can run over several sentences
-        words = SubtitleCleaner.CollapseLoops(words);
-
+        var subtitles = new List<TranscriptionResult>();
         var first = 0;
         var length = 0;
         for (int i = 0; i < words.Count; i++)
         {
             length += words[i].Text.Length;
             var isLast = i + 1 == words.Count;
-            var next = isLast ? chunkEnd : words[i + 1].Start;
-            if (!isLast && next - words[i].OffScreen < Pause &&
-                !(SubtitleSplitter.EndsSentence(words[i].Text) && next - words[first].Start >= MinSentence) &&
-                !(!isSpaced && length + words[i + 1].Text.Length > MaxUnspacedLength))
+            var next = isLast ? end : words[i + 1].Start;
+            var isPause = next - words[i].OffScreen >= Pause;
+            var isSentence = SubtitleSplitter.EndsSentence(words[i].Text) && next - words[first].Start >= MinSentence;
+            var isFull = !isSpaced && !isLast && length + words[i + 1].Text.Length > MaxUnspacedLength;
+            if (!isPause && !isSentence && !isFull && !(isLast && isAll))
             {
                 continue;
             }
 
             var spoken = words.GetRange(first, i + 1 - first);
-            yield return new TranscriptionResult
+            subtitles.Add(new TranscriptionResult
             {
                 Start = spoken[0].Start,
-                End = words[i].OffScreen < next ? words[i].OffScreen : next,
+                End = words[i].OffScreen < next || isLast ? words[i].OffScreen : next,
                 Text = string.Join(isSpaced ? " " : "", spoken.Select(w => w.Text)),
                 Words = isSpaced ? spoken : []
-            };
+            });
             first = i + 1;
             length = 0;
         }
+        words.RemoveRange(0, first);
+        return subtitles;
     }
 }
