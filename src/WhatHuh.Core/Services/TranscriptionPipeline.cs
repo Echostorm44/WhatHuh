@@ -17,7 +17,6 @@ public class TranscriptionPipeline : IDisposable
     public void Dispose()
     {
         Transcriber?.Dispose();
-        VadDetector?.Dispose();
         GC.SuppressFinalize(this);
     }
 
@@ -82,8 +81,8 @@ public class TranscriptionPipeline : IDisposable
         }
 
         var fileName = Path.GetFileName(videoPath);
-        var tempWavPath = Path.Combine(Path.GetTempPath(), 
-            $"whathuh_{Guid.NewGuid()}.wav");
+        var tempAudioPath = Path.Combine(Path.GetTempPath(), 
+            $"whathuh_{Guid.NewGuid()}.pcm");
         var shortName = videoPath.Length > 50 ? $"{videoPath[..47]}..."
                 : videoPath;
         try
@@ -93,20 +92,22 @@ public class TranscriptionPipeline : IDisposable
             if (Options.UseAudioFilter)
             {
                 await AudioPreprocessor.ExtractAndPreprocessAudioAsync(videoPath, 
-                    tempWavPath, null, progress, cancellationToken);
+                    tempAudioPath, null, progress, cancellationToken);
             }
             else
             {
                 await AudioPreprocessor.ExtractRawAudioAsync(videoPath, 
-                    tempWavPath, null, progress, cancellationToken);
+                    tempAudioPath, null, progress, cancellationToken);
             }
+
+            using var recording = new Recording(tempAudioPath);
 
             List<SpeechSegment>? speechSegments = null;
             if (Options.UseVad && VadDetector != null)
             {
                 status?.Report("Detecting speech segments...");
                 progress?.Report(0);
-                speechSegments = VadDetector.GetSpeechSegments(tempWavPath, 
+                speechSegments = VadDetector.GetSpeechSegments(recording, 
                     progress, cancellationToken);
                 status?.Report($"Found {speechSegments.Count} speech segments");
             }
@@ -115,9 +116,9 @@ public class TranscriptionPipeline : IDisposable
             progress?.Report(0);
             var results = new List<TranscriptionResult>();
 
-            var chunks = AudioChunker.Split(tempWavPath, cancellationToken);
+            var chunks = AudioChunker.Split(recording, cancellationToken);
             await foreach (var result in Transcriber.TranscribeChunksAsync(
-                tempWavPath, chunks, progress, cancellationToken))
+                recording, chunks, progress, cancellationToken))
             {
                 results.Add(result);
             }
@@ -133,9 +134,9 @@ public class TranscriptionPipeline : IDisposable
         }
         finally
         {
-            if (File.Exists(tempWavPath))
+            if (File.Exists(tempAudioPath))
             {
-                File.Delete(tempWavPath);
+                File.Delete(tempAudioPath);
             }
         }
     }

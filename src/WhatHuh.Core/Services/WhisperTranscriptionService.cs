@@ -24,7 +24,7 @@ public sealed class WhisperTranscriptionService(string modelPath, WhisperModel m
     public void Dispose() => Transcriber.Dispose();
 
     public async IAsyncEnumerable<TranscriptionResult> TranscribeChunksAsync(
-        string audioFilePath,
+        Recording recording,
         List<SpeechSegment> chunks,
         IProgress<double>? progress = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
@@ -36,7 +36,7 @@ public sealed class WhisperTranscriptionService(string modelPath, WhisperModel m
             cancellationToken.ThrowIfCancellationRequested();
             if (chunk.StartSeconds is float start && chunk.EndSeconds is float end)
             {
-                var samples = await AudioChunker.ReadAsync(audioFilePath, start, end);
+                var samples = recording.Read(start, end);
                 var lines = await Task.Run(() => Transcriber.Transcribe(samples, Language, beamSize, cancellationToken), cancellationToken);
                 foreach (var line in lines)
                 {

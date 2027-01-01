@@ -1,15 +1,16 @@
-using NAudio.Wave;
 using WhatHuh.Core.Models;
+using WhatHuh.Speech;
 
 namespace WhatHuh.Core.Services.SileroVad;
 
-public class SileroVadDetector : IDisposable
+public class SileroVadDetector
 {
-    private readonly SileroVadOnnxModel Model;
+    private readonly SileroNetwork Model;
     private readonly float Threshold;
     private readonly float NegThreshold;
-    private readonly int SamplingRate;
-    private readonly int WindowSizeSample;
+    private const int SamplingRate = Recording.SampleRate;
+    private const int WindowSizeSample = SileroNetwork.Window;
+    private const int WindowsAtOnce = 1024;
     private readonly float MinSpeechSamples;
     private readonly float SpeechPadSamples;
     private readonly float MaxSpeechSamples;
@@ -19,84 +20,38 @@ public class SileroVadDetector : IDisposable
     private const float ThresholdGap = 0.15f;
 
     public SileroVadDetector(
-        string onnxModelPath, 
+        string modelPath, 
         float threshold = 0.5f, 
-        int samplingRate = 16000,
         int minSpeechDurationMs = 250, 
         float maxSpeechDurationSeconds = 30f,
         int minSilenceDurationMs = 100, 
         int speechPadMs = 30)
     {
-        if (samplingRate != 8000 && samplingRate != 16000)
-        {
-            throw new ArgumentException("Sampling rate not supported, only available for [8000, 16000]");
-        }
-
-        Model = new SileroVadOnnxModel(onnxModelPath);
-        SamplingRate = samplingRate;
+        Model = new SileroNetwork(modelPath);
         Threshold = threshold;
         NegThreshold = threshold - ThresholdGap;
-        WindowSizeSample = samplingRate == 16000 ? 512 : 256;
-        MinSpeechSamples = samplingRate * minSpeechDurationMs / 1000f;
-        SpeechPadSamples = samplingRate * speechPadMs / 1000f;
-        MaxSpeechSamples = samplingRate * maxSpeechDurationSeconds - WindowSizeSample - 2 * SpeechPadSamples;
-        MinSilenceSamples = samplingRate * minSilenceDurationMs / 1000f;
-        MinSilenceSamplesAtMaxSpeech = samplingRate * 98 / 1000f;
+        MinSpeechSamples = SamplingRate * minSpeechDurationMs / 1000f;
+        SpeechPadSamples = SamplingRate * speechPadMs / 1000f;
+        MaxSpeechSamples = SamplingRate * maxSpeechDurationSeconds - WindowSizeSample - 2 * SpeechPadSamples;
+        MinSilenceSamples = SamplingRate * minSilenceDurationMs / 1000f;
+        MinSilenceSamplesAtMaxSpeech = SamplingRate * 98 / 1000f;
     }
 
-    public void Reset()
-    {
-        Model.ResetStates();
-    }
-
-    public void Dispose()
-    {
-        Model.Dispose();
-        GC.SuppressFinalize(this);
-    }
-
-    public List<SpeechSegment> GetSpeechSegments(string wavFilePath,
+    public List<SpeechSegment> GetSpeechSegments(Recording recording,
         IProgress<double>? progress = null,
         CancellationToken cancellationToken = default)
     {
-        Reset();
-
-        using var audioFile = new AudioFileReader(wavFilePath);
+        Model.Reset();
+        AudioLengthSamples = recording.Length;
         var speechProbList = new List<float>();
-        AudioLengthSamples = (int)(audioFile.Length / 2);
-        var buffer = new float[WindowSizeSample];
+        var buffer = new float[WindowsAtOnce * WindowSizeSample];
 
-        long totalSamples = audioFile.Length / 2;
-
-        while (audioFile.Read(buffer, 0, buffer.Length) > 0)
+        for (int start = 0; start < recording.Length; start += buffer.Length)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            
-            float speechProb = Model.Call([ buffer ], SamplingRate)[0];
-            speechProbList.Add(speechProb);
-            progress?.Report((double)audioFile.Position / totalSamples);
-        }
-
-        return CalculateProb(speechProbList);
-    }
-
-    public List<SpeechSegment> GetSpeechSegments(Stream audioStream,
-        CancellationToken cancellationToken = default)
-    {
-        Reset();
-
-        using var audioFile = new WaveFileReader(audioStream);
-        var sampleProvider = audioFile.ToSampleProvider();
-        var speechProbList = new List<float>();
-        AudioLengthSamples = (int)(audioStream.Length / 2);
-        var buffer = new float[WindowSizeSample];
-
-        while (sampleProvider.Read(buffer, 0, buffer.Length) > 0)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            
-            float speechProb = Model.Call([ buffer ], SamplingRate)[0];
-            speechProbList.Add(speechProb);
+            var read = recording.Read(start, buffer);
+            speechProbList.AddRange(Model.Listen(buffer.AsSpan(0, read)));
+            progress?.Report((double)(start + read) / recording.Length);
         }
 
         return CalculateProb(speechProbList);
@@ -202,7 +157,7 @@ public class SileroVadDetector : IDisposable
         }
 
         ApplySpeechPadding(result);
-        return MergeAndCalculateSeconds(result, SamplingRate);
+        return MergeAndCalculateSeconds(result);
     }
 
     private void ApplySpeechPadding(List<SpeechSegment> result)
@@ -237,7 +192,7 @@ public class SileroVadDetector : IDisposable
         }
     }
 
-    private static List<SpeechSegment> MergeAndCalculateSeconds(List<SpeechSegment> original, int samplingRate)
+    private static List<SpeechSegment> MergeAndCalculateSeconds(List<SpeechSegment> original)
     {
         var result = new List<SpeechSegment>();
         if (original == null || original.Count == 0)
@@ -258,7 +213,7 @@ public class SileroVadDetector : IDisposable
                 if (segment.StartOffset > right)
                 {
                     result.Add(new SpeechSegment(left, right,
-                        CalculateSecondByOffset(left, samplingRate), CalculateSecondByOffset(right, samplingRate)));
+                        CalculateSecondByOffset(left), CalculateSecondByOffset(right)));
                     left = segment.StartOffset!.Value;
                     right = segment.EndOffset!.Value;
                 }
@@ -269,20 +224,20 @@ public class SileroVadDetector : IDisposable
             }
 
             result.Add(new SpeechSegment(left, right,
-                CalculateSecondByOffset(left, samplingRate), CalculateSecondByOffset(right, samplingRate)));
+                CalculateSecondByOffset(left), CalculateSecondByOffset(right)));
         }
         else
         {
             result.Add(new SpeechSegment(left, right,
-                CalculateSecondByOffset(left, samplingRate), CalculateSecondByOffset(right, samplingRate)));
+                CalculateSecondByOffset(left), CalculateSecondByOffset(right)));
         }
 
         return result;
     }
 
-    private static float CalculateSecondByOffset(int offset, int samplingRate)
+    private static float CalculateSecondByOffset(int offset)
     {
-        float secondValue = offset * 1.0f / samplingRate;
+        float secondValue = offset * 1.0f / SamplingRate;
         return (float)Math.Floor(secondValue * 1000.0f) / 1000.0f;
     }
 }

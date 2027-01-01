@@ -1,5 +1,3 @@
-using NAudio.Wave;
-using NAudio.Wave.SampleProviders;
 using WhatHuh.Core.Models;
 
 namespace WhatHuh.Core.Services;
@@ -15,18 +13,14 @@ public static class AudioChunker
     private const int MaxFrames = 28 * FramesPerSecond;
     private const int MinFrames = 18 * FramesPerSecond;
 
-    public static List<SpeechSegment> Split(string wavPath, CancellationToken cancellationToken = default)
+    public static List<SpeechSegment> Split(Recording recording, CancellationToken cancellationToken = default)
     {
-        using var reader = new WaveFileReader(wavPath);
-        var provider = reader.ToSampleProvider();
-        var sampleRate = reader.WaveFormat.SampleRate;
-        var buffer = new float[sampleRate / FramesPerSecond * reader.WaveFormat.Channels];
+        var buffer = new float[Recording.SampleRate / FramesPerSecond];
         var loudness = new List<float>();
-
-        int read;
-        while ((read = provider.Read(buffer, 0, buffer.Length)) > 0)
+        for (int start = 0; start < recording.Length; start += buffer.Length)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            var read = recording.Read(start, buffer);
             var sum = 0f;
             for (int i = 0; i < read; i++)
             {
@@ -35,8 +29,8 @@ public static class AudioChunker
             loudness.Add(sum / read);
         }
 
-        return FindChunks(loudness, (float)reader.TotalTime.TotalSeconds)
-            .Select(c => new SpeechSegment((int)(c.Start * sampleRate), (int)(c.End * sampleRate), c.Start, c.End))
+        return FindChunks(loudness, recording.Seconds)
+            .Select(c => new SpeechSegment((int)(c.Start * Recording.SampleRate), (int)(c.End * Recording.SampleRate), c.Start, c.End))
             .ToList();
     }
 
@@ -71,62 +65,5 @@ public static class AudioChunker
         }
 
         return chunks;
-    }
-
-    /// <summary>A piece of a recording as a 16 kHz WAV, which is what the speech models take.</summary>
-    public static async Task<MemoryStream> ExtractAsync(
-        string audioFilePath, float startSeconds, float endSeconds)
-    {
-        var memoryStream = new MemoryStream();
-
-        await using var fileStream = File.OpenRead(audioFilePath);
-        using var reader = new WaveFileReader(fileStream);
-
-        var sampleRate = reader.WaveFormat.SampleRate;
-        var blockAlign = reader.WaveFormat.BlockAlign;
-
-        var startPosition = (long)(startSeconds * sampleRate) * blockAlign;
-        var endPosition = (long)(endSeconds * sampleRate) * blockAlign;
-
-        // Align to block boundaries
-        startPosition = (startPosition / blockAlign) * blockAlign;
-        endPosition = (endPosition / blockAlign) * blockAlign;
-
-        reader.Position = startPosition;
-        var bytesToRead = (int)(endPosition - startPosition);
-
-        // Ensure we read complete blocks
-        bytesToRead = (bytesToRead / blockAlign) * blockAlign;
-        if (bytesToRead <= 0)
-        {
-            bytesToRead = blockAlign;
-        }
-
-        var buffer = new byte[bytesToRead];
-        var bytesRead = reader.Read(buffer, 0, bytesToRead);
-
-        var tempProvider = new RawSourceWaveStream(new MemoryStream(buffer, 0, bytesRead), reader.WaveFormat);
-        var resampler = new WdlResamplingSampleProvider(tempProvider.ToSampleProvider(), 16000);
-
-        WaveFileWriter.WriteWavFileToStream(memoryStream, resampler.ToWaveProvider16());
-        memoryStream.Position = 0;
-
-        return memoryStream;
-    }
-
-    /// <summary>Part of a recording as mono 16 kHz samples.</summary>
-    public static async Task<float[]> ReadAsync(string audioFilePath, float startSeconds, float endSeconds)
-    {
-        using var wav = await ExtractAsync(audioFilePath, startSeconds, endSeconds);
-        using var reader = new WaveFileReader(wav);
-        var samples = new float[reader.SampleCount];
-        var provider = reader.ToSampleProvider();
-        var have = 0;
-        int read;
-        while (have < samples.Length && (read = provider.Read(samples, have, samples.Length - have)) > 0)
-        {
-            have += read;
-        }
-        return samples;
     }
 }

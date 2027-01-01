@@ -34,7 +34,7 @@ public abstract class ClipTranscriptionService : ITranscriptionService
     public abstract void Dispose();
 
     public async IAsyncEnumerable<TranscriptionResult> TranscribeChunksAsync(
-        string audioFilePath,
+        Recording recording,
         List<SpeechSegment> chunks,
         IProgress<double>? progress = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
@@ -50,7 +50,7 @@ public abstract class ClipTranscriptionService : ITranscriptionService
             if (chunk.StartSeconds is float start && chunk.EndSeconds is float end)
             {
                 var from = Math.Max(0, start - OverlapSeconds);
-                var samples = await AudioChunker.ReadAsync(audioFilePath, from, end + OverlapSeconds);
+                var samples = recording.Read(from, end + OverlapSeconds);
                 var heard = await Task.Run(() => Transcribe(samples, cancellationToken), cancellationToken);
                 var offset = TimeSpan.FromSeconds(from);
                 var words = heard.Words

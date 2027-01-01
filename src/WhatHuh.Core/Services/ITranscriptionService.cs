@@ -9,6 +9,6 @@ public interface ITranscriptionService : IDisposable
     string Runtime { get; }
 
     /// <param name="chunks">Pieces of the recording, each transcribed on its own.</param>
-    IAsyncEnumerable<TranscriptionResult> TranscribeChunksAsync(string audioFilePath, List<SpeechSegment> chunks,
+    IAsyncEnumerable<TranscriptionResult> TranscribeChunksAsync(Recording recording, List<SpeechSegment> chunks,
         IProgress<double>? progress = null, CancellationToken cancellationToken = default);
 }

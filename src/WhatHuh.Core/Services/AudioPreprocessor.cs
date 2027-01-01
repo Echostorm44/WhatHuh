@@ -105,35 +105,6 @@ public static partial class AudioPreprocessor
         return outputPath;
     }
 
-    public static async Task<MemoryStream> ExtractToMemoryStreamAsync(
-        string videoPath,
-        IProgress<string>? status = null,
-        IProgress<double>? progress = null,
-        CancellationToken cancellationToken = default)
-    {
-        var tempPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}.wav");
-
-        try
-        {
-            await ExtractAndPreprocessAudioAsync(videoPath, tempPath, status, progress, cancellationToken);
-
-            var memoryStream = new MemoryStream();
-            await using (var fileStream = File.OpenRead(tempPath))
-            {
-                await fileStream.CopyToAsync(memoryStream, cancellationToken);
-            }
-            memoryStream.Position = 0;
-            return memoryStream;
-        }
-        finally
-        {
-            if (File.Exists(tempPath))
-            {
-                File.Delete(tempPath);
-            }
-        }
-    }
-
     public static async Task<string> ExtractRawAudioAsync(
         string videoPath,
         string outputPath,
@@ -144,7 +115,7 @@ public static partial class AudioPreprocessor
         status?.Report($"Extracting raw audio from: {Path.GetFileName(videoPath)}");
         progress?.Report(0);
 
-        var arguments = $"-y -vn -i \"{videoPath}\" -ar 16000 -ac 1 -c:a pcm_s16le \"{outputPath}\"";
+        var arguments = $"-y -vn -i \"{videoPath}\" {Recording.FfmpegFormat} \"{outputPath}\"";
 
         var startInfo = new ProcessStartInfo
         {
@@ -232,6 +203,6 @@ public static partial class AudioPreprocessor
         // and -vn skips video decoding entirely so hwaccel flags have no effect.
         var filterChain = "highpass=f=200,lowpass=f=3500,afftdn=nr=0.21:nf=-25,loudnorm=I=-16:tp=-1.5";
 
-        return $"-y -vn -i \"{inputPath}\" -af \"{filterChain}\" -ar 16000 -ac 1 -c:a pcm_s16le \"{outputPath}\"";
+        return $"-y -vn -i \"{inputPath}\" -af \"{filterChain}\" {Recording.FfmpegFormat} \"{outputPath}\"";
     }
 }
