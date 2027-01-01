@@ -28,7 +28,7 @@ public sealed class CohereTranscriber : IDisposable
         Languages.FirstOrDefault(l => l.Key.Equals(language, StringComparison.OrdinalIgnoreCase) || l.Value.Equals(language, StringComparison.OrdinalIgnoreCase)).Key;
 
     /// <summary>Why it can't run on this PC, or null if it can.</summary>
-    public static string? FindProblem() => OperatingSystem.IsWindows() ? GpuDetection.Detect().Problem : "Cohere Transcribe only runs on Windows here.";
+    public static string? FindProblem() => OperatingSystem.IsWindows() ? GpuDetection.Detect().Problem : "WhatHuh's speech models only run on Windows.";
 
     private readonly Gpu g;
     private readonly CohereEncoder ears;
@@ -52,7 +52,7 @@ public sealed class CohereTranscriber : IDisposable
         }
         try
         {
-            g = Keep(new Gpu());
+            g = Keep(new Gpu(DType.BF16));
             ears = Keep(new CohereEncoder(g, file));
             writer = Keep(new CohereDecoder(g, file));
             timer = Keep(new CohereTimer(g, file, new CohereTokenizer("cohere-timing-pieces.json.gz")));

@@ -13,14 +13,15 @@ internal sealed class Gpu : IDisposable
     /// <summary>Float32 layers.</summary>
     public Layers F { get; }
 
-    public Gpu()
+    /// <param name="packed">What the model's large weights are stored as.</param>
+    public Gpu(DType packed)
     {
         GpuReport report = GpuDetection.Detect();
         Context = GpuContext.Open(report.Best ?? throw new NotSupportedException(report.Problem));
         Kernels = new Kernels(Context);
         Stream = Context.CreateStream();
         Pool = new DevicePool(Context, MostWorkingMemory);
-        F = new Layers(Kernels, Stream, Pool);
+        F = new Layers(Kernels, Stream, Pool, packed);
     }
 
     public void Return(params ReadOnlySpan<DeviceBuffer> buffers) => F.Return(buffers);

@@ -10,17 +10,6 @@ public static class CohereModel
     public static long DownloadBytes => Cohere.Bytes;
 
     /// <summary>Downloads the model to <paramref name="path"/>, carrying on where an earlier try stopped.</summary>
-    public static async Task DownloadAsync(string path, IProgress<string>? status = null, IProgress<(long Done, long Total)>? progress = null,
-        CancellationToken cancel = default)
-    {
-        string part = path + ".part";
-        Downloads.RequireSpace(path, Cohere.Bytes, part);
-        await Downloads.FetchAsync(Cohere, part, status, new Whole(progress), cancel);
-        File.Move(part, path, overwrite: true);
-    }
-
-    private sealed class Whole(IProgress<(long Done, long Total)>? whole) : IProgress<long>
-    {
-        public void Report(long done) => whole?.Report((done, DownloadBytes));
-    }
+    public static Task DownloadAsync(string path, IProgress<string>? status = null, IProgress<(long Done, long Total)>? progress = null,
+        CancellationToken cancel = default) => Downloads.FetchModelAsync(Cohere, path, status, progress, cancel);
 }

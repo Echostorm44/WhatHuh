@@ -1,5 +1,4 @@
 using System.Runtime.CompilerServices;
-using NAudio.Wave;
 using WhatHuh.Core.Models;
 
 namespace WhatHuh.Core.Services;
@@ -51,7 +50,7 @@ public abstract class ClipTranscriptionService : ITranscriptionService
             if (chunk.StartSeconds is float start && chunk.EndSeconds is float end)
             {
                 var from = Math.Max(0, start - OverlapSeconds);
-                var samples = await ReadSamplesAsync(audioFilePath, from, end + OverlapSeconds);
+                var samples = await AudioChunker.ReadAsync(audioFilePath, from, end + OverlapSeconds);
                 var heard = await Task.Run(() => Transcribe(samples, cancellationToken), cancellationToken);
                 var offset = TimeSpan.FromSeconds(from);
                 var words = heard.Words
@@ -93,21 +92,6 @@ public abstract class ClipTranscriptionService : ITranscriptionService
     {
         var middle = (word.Start + ((word.End ?? word.Start) - word.Start) / 2).TotalSeconds;
         return middle >= start && middle < end;
-    }
-
-    private static async Task<float[]> ReadSamplesAsync(string audioFilePath, float startSeconds, float endSeconds)
-    {
-        using var wav = await AudioChunker.ExtractAsync(audioFilePath, startSeconds, endSeconds);
-        using var reader = new WaveFileReader(wav);
-        var samples = new float[reader.SampleCount];
-        var provider = reader.ToSampleProvider();
-        var have = 0;
-        int read;
-        while (have < samples.Length && (read = provider.Read(samples, have, samples.Length - have)) > 0)
-        {
-            have += read;
-        }
-        return samples;
     }
 
     /// <summary>Takes the finished sentences off the front of <paramref name="words"/>, or everything if nothing follows.</summary>

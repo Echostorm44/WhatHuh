@@ -10,6 +10,21 @@ internal sealed record Source(string Name, string Url, long Bytes, string Sha256
 /// <summary>Downloads from the models' makers, each pinned to one version and checked.</summary>
 internal static class Downloads
 {
+    /// <summary>Downloads a model that's one file. Only a whole, checked file is ever at <paramref name="path"/>.</summary>
+    public static async Task FetchModelAsync(Source source, string path, IProgress<string>? status, IProgress<(long Done, long Total)>? progress, CancellationToken cancel)
+    {
+        string part = path + ".part";
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        RequireSpace(path, source.Bytes, part);
+        await FetchAsync(source, part, status, progress is null ? null : new Whole(progress, source.Bytes), cancel);
+        File.Move(part, path, overwrite: true);
+    }
+
+    private sealed class Whole(IProgress<(long Done, long Total)> whole, long total) : IProgress<long>
+    {
+        public void Report(long done) => whole.Report((done, total));
+    }
+
     /// <summary>Throws if the disk can't take <paramref name="bytes"/>, less what earlier tries left in <paramref name="parts"/>.</summary>
     public static void RequireSpace(string path, long bytes, params string[] parts)
     {

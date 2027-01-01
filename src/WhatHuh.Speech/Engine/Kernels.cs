@@ -3,18 +3,20 @@ using System.Text;
 
 namespace WhatHuh.Speech;
 
+/// <summary>Must match TYPE_* in common.cuh.</summary>
 internal enum DType : byte
 {
-    F32,
-    BF16,
-    I32,
+    F32 = 0,
+    F16 = 1,
+    BF16 = 2,
+    I32 = 3,
 }
 
 internal static class DTypes
 {
     public static int Size(DType type) => type switch
     {
-        DType.BF16 => 2,
+        DType.BF16 or DType.F16 => 2,
         _ => 4,
     };
 }
@@ -24,10 +26,11 @@ internal enum UnaryOp
 {
     Copy = 0,
     Silu = 1,
+    Gelu = 2,
 }
 
 /// <summary>
-/// Cohere Transcribe's CUDA kernels, loaded from the fatbin embedded in the app. The driver picks the native code for this GPU, or
+/// The speech models' CUDA kernels, loaded from the fatbin embedded in the app. The driver picks the native code for this GPU, or
 /// compiles the PTX for one newer than any built for. Every launcher checks its buffers first, so a wrong size is an
 /// exception here rather than a silent out-of-bounds write on the GPU.
 /// </summary>
@@ -39,13 +42,14 @@ internal sealed unsafe class Kernels : IDisposable
     private nint module;
     private readonly nint unary, glu, depthwiseConv, transpose, multiplyFloat, multiplyFew, halve;
     private readonly nint rmsNormFloat, gateFloat, normAndTurn, attendFloat, pickColumns;
+    private readonly nint layerNorm, windows, add, attentionScores, attendHeard, narrow;
     private int localBytes;
 
     public Kernels(GpuContext gpu)
     {
         this.gpu = gpu;
         using Stream stream = typeof(Kernels).Assembly.GetManifestResourceStream("speech.fatbin")
-            ?? throw new InvalidOperationException("This build of WhatHuh is missing Cohere Transcribe's GPU kernels.");
+            ?? throw new InvalidOperationException("This build of WhatHuh is missing its GPU kernels.");
         byte[] image = new byte[stream.Length];
         stream.ReadExactly(image);
         gpu.Bind();
@@ -57,9 +61,9 @@ internal sealed unsafe class Kernels : IDisposable
         }
         if (result is CuResult.NoBinaryForGpu or CuResult.InvalidImage)
         {
-            throw new NotSupportedException($"Cohere Transcribe's GPU kernels can't run on the {gpu.Device.Name}. Updating the NVIDIA driver usually fixes this.");
+            throw new NotSupportedException($"WhatHuh's GPU kernels can't run on the {gpu.Device.Name}. Updating the NVIDIA driver usually fixes this.");
         }
-        Cuda.Check(result, "Loading Cohere Transcribe's GPU kernels");
+        Cuda.Check(result, "Loading the GPU kernels");
         module = loaded;
 
         unary = Function("unary");
@@ -74,6 +78,12 @@ internal sealed unsafe class Kernels : IDisposable
         attendFloat = Function("attend_float");
         pickColumns = Function("pick_columns");
         multiplyFew = Function("multiply_few");
+        layerNorm = Function("layer_norm");
+        windows = Function("windows");
+        add = Function("add");
+        attendHeard = Function("attend_heard");
+        narrow = Function("narrow");
+        attentionScores = Function("attention_scores");
 
         // The driver keeps a stack for every thread the GPU can run at once, 1 KB each by default: 250 MB on a large card.
         // These kernels need a few dozen bytes.
@@ -95,28 +105,30 @@ internal sealed unsafe class Kernels : IDisposable
 
     /// <summary>
     /// y = alpha · x Wᵀ + bias + residual in float32, for x [rows][inputs] and W [outputs][inputs]. Bias and residual are
-    /// optional, and the residual may be y itself. The weight may be packed as bfloat16, which its size tells.
+    /// optional, and the residual may be y itself. The weight is float32 or <paramref name="packed"/>, which its size tells.
     /// </summary>
-    public void LinearFloat(GpuStream stream, DeviceBuffer x, DeviceBuffer weight, DeviceBuffer bias, DeviceBuffer residual, DeviceBuffer y, int rows, int inputs, int outputs, float alpha)
+    public void LinearFloat(GpuStream stream, DeviceBuffer x, DeviceBuffer weight, DeviceBuffer bias, DeviceBuffer residual, DeviceBuffer y, int rows, int inputs, int outputs, float alpha,
+        DType packed)
     {
         Require(x, DType.F32, (long)rows * inputs, nameof(x));
-        int packed = weight.Bytes == (long)outputs * inputs * sizeof(ushort) ? 1 : 0;
-        Require(weight, packed == 1 ? DType.BF16 : DType.F32, (long)outputs * inputs, nameof(weight));
+        DType type = weight.Bytes == (long)outputs * inputs * DTypes.Size(packed) ? packed : DType.F32;
+        int code = (int)type;
+        Require(weight, type, (long)outputs * inputs, nameof(weight));
         Require(y, DType.F32, (long)rows * outputs, nameof(y));
         RequireOptional(bias, DType.F32, outputs, nameof(bias));
         RequireOptional(residual, DType.F32, (long)rows * outputs, nameof(residual));
         const int few = 16;
-        if (rows <= few)
+        if (rows <= few && inputs % 4 == 0)
         {
             ulong px = x.Pointer, pw = weight.Pointer, pb = bias.Pointer, pr = residual.Pointer, py = y.Pointer;
             void** args = stackalloc void*[9];
-            args[0] = &px; args[1] = &pw; args[2] = &pb; args[3] = &pr; args[4] = &py; args[5] = &inputs; args[6] = &outputs; args[7] = &alpha; args[8] = &packed;
-            Launch(multiplyFew, (uint)outputs, (uint)rows, 1, Threads, stream, args, "multiply_few");
+            args[0] = &px; args[1] = &pw; args[2] = &pb; args[3] = &pr; args[4] = &py; args[5] = &inputs; args[6] = &outputs; args[7] = &alpha; args[8] = &code;
+            Launch(multiplyFew, (uint)((outputs + 7) / 8), (uint)rows, 1, Threads, stream, args, "multiply_few");
             return;
         }
         LaunchFloat(multiplyFloat, new FloatArgs
         {
-            A = x.Pointer, B = weight.Pointer, C = y.Pointer, Bias = bias.Pointer, Residual = residual.Pointer, M = rows, N = outputs, K = inputs, Alpha = alpha, Packed = packed,
+            A = x.Pointer, B = weight.Pointer, C = y.Pointer, Bias = bias.Pointer, Residual = residual.Pointer, M = rows, N = outputs, K = inputs, Alpha = alpha, Type = code,
         }, stream, "multiply_float");
     }
 
@@ -174,6 +186,86 @@ internal sealed unsafe class Kernels : IDisposable
         void** args = stackalloc void*[5];
         args[0] = &px; args[1] = &pw; args[2] = &py; args[3] = &columns; args[4] = &epsilon;
         Launch(rmsNormFloat, (uint)rows, 1, 1, Threads, stream, args, "rms_norm_float");
+    }
+
+    /// <summary>LayerNorm of each float32 row of x [rows][columns].</summary>
+    public void LayerNorm(GpuStream stream, DeviceBuffer x, DeviceBuffer weight, DeviceBuffer bias, DeviceBuffer y, int rows, int columns)
+    {
+        Require(x, DType.F32, (long)rows * columns, nameof(x));
+        Require(y, DType.F32, (long)rows * columns, nameof(y));
+        Require(weight, DType.F32, columns, nameof(weight));
+        Require(bias, DType.F32, columns, nameof(bias));
+        ulong px = x.Pointer, pw = weight.Pointer, pb = bias.Pointer, py = y.Pointer;
+        void** args = stackalloc void*[5];
+        args[0] = &px; args[1] = &pw; args[2] = &pb; args[3] = &py; args[4] = &columns;
+        Launch(layerNorm, (uint)rows, 1, 1, Threads, stream, args, "layer_norm");
+    }
+
+    /// <summary>
+    /// The three rows of x [rows][channels] around every <paramref name="stride"/>th one, zeros past the ends, as [row][channel][3]:
+    /// multiplied by a 1D convolution's weight, they're its output.
+    /// </summary>
+    public void Windows(GpuStream stream, DeviceBuffer x, DeviceBuffer y, int rows, int channels, int stride)
+    {
+        long count = (long)((rows + stride - 1) / stride) * channels * 3;
+        Require(x, DType.F32, (long)rows * channels, nameof(x));
+        Require(y, DType.F32, count, nameof(y));
+        ulong px = x.Pointer, py = y.Pointer;
+        void** args = stackalloc void*[6];
+        args[0] = &px; args[1] = &py; args[2] = &count; args[3] = &rows; args[4] = &channels; args[5] = &stride;
+        Launch(windows, Blocks(count), 1, 1, Threads, stream, args, "windows");
+    }
+
+    /// <summary>y = a + b, in float32.</summary>
+    public void Add(GpuStream stream, DeviceBuffer a, DeviceBuffer b, DeviceBuffer y, long count)
+    {
+        Require(a, DType.F32, count, nameof(a));
+        Require(b, DType.F32, count, nameof(b));
+        Require(y, DType.F32, count, nameof(y));
+        ulong pa = a.Pointer, pb = b.Pointer, py = y.Pointer;
+        void** args = stackalloc void*[4];
+        args[0] = &pa; args[1] = &pb; args[2] = &py; args[3] = &count;
+        Launch(add, Blocks(count), 1, 1, Threads, stream, args, "add");
+    }
+
+    /// <summary>y = x, as float16.</summary>
+    public void Narrow(GpuStream stream, DeviceBuffer x, DeviceBuffer y, long count)
+    {
+        Require(x, DType.F32, count, nameof(x));
+        Require(y, DType.F16, count, nameof(y));
+        ulong px = x.Pointer, py = y.Pointer;
+        void** args = stackalloc void*[3];
+        args[0] = &px; args[1] = &py; args[2] = &count;
+        Launch(narrow, Blocks(count), 1, 1, Threads, stream, args, "narrow");
+    }
+
+    /// <summary>
+    /// Attention of every row of q [rows][heads][64] over every row of k and v [keys][heads][64], on the tensor cores. They're float16,
+    /// and y is float32.
+    /// </summary>
+    public void AttendHeard(GpuStream stream, DeviceBuffer q, DeviceBuffer k, DeviceBuffer v, DeviceBuffer y, int rows, int keys, int heads)
+    {
+        const int width = 64, blockRows = 64, threads = 128;
+        Require(q, DType.F16, (long)rows * heads * width, nameof(q));
+        Require(k, DType.F16, (long)keys * heads * width, nameof(k));
+        Require(v, DType.F16, (long)keys * heads * width, nameof(v));
+        Require(y, DType.F32, (long)rows * heads * width, nameof(y));
+        ulong pq = q.Pointer, pk = k.Pointer, pv = v.Pointer, py = y.Pointer;
+        void** args = stackalloc void*[7];
+        args[0] = &pq; args[1] = &pk; args[2] = &pv; args[3] = &py; args[4] = &rows; args[5] = &keys; args[6] = &heads;
+        Launch(attendHeard, (uint)((rows + blockRows - 1) / blockRows), (uint)heads, 1, threads, stream, args, "attend_heard");
+    }
+
+    /// <summary>One head's attention before its softmax: how much each row of q [rows][heads][width] looks at each of the first <paramref name="keys"/> of k.</summary>
+    public void AttentionScores(GpuStream stream, DeviceBuffer q, DeviceBuffer k, DeviceBuffer y, int rows, int keys, int heads, int width, int head)
+    {
+        Require(q, DType.F32, (long)rows * heads * width, nameof(q));
+        Require(k, DType.F16, (long)keys * heads * width, nameof(k));
+        Require(y, DType.F32, (long)rows * keys, nameof(y));
+        ulong pq = q.Pointer, pk = k.Pointer, py = y.Pointer;
+        void** args = stackalloc void*[7];
+        args[0] = &pq; args[1] = &pk; args[2] = &py; args[3] = &keys; args[4] = &heads; args[5] = &width; args[6] = &head;
+        Launch(attentionScores, (uint)rows, 1, 1, Threads, stream, args, "attention_scores");
     }
 
     /// <summary>y[i][c] = x[i][from[c]], of float32 things <paramref name="width"/> wide.</summary>
@@ -322,6 +414,6 @@ internal sealed unsafe class Kernels : IDisposable
         public ulong A, B, C, Bias, Residual;
         public int M, N, K;
         public float Alpha;
-        public int FirstTile, Height, Width, Channels, OutWidth, Packed;
+        public int FirstTile, Height, Width, Channels, OutWidth, Type;
     }
 }

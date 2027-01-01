@@ -1,7 +1,8 @@
 namespace WhatHuh.Speech;
 
-/// <summary>The encoders' float32 layers, run on one stream with working memory from one pool. Whoever rents a buffer returns it once it's dead.</summary>
-internal sealed class Layers(Kernels kernels, GpuStream stream, DevicePool pool)
+/// <summary>The models' float32 layers, run on one stream with working memory from one pool. Whoever rents a buffer returns it once it's dead.</summary>
+/// <param name="packed">What the large weights are stored as.</param>
+internal sealed class Layers(Kernels kernels, GpuStream stream, DevicePool pool, DType packed)
 {
     public DeviceBuffer Rent(long elements) => pool.Rent(elements, DType.F32);
 
@@ -13,6 +14,15 @@ internal sealed class Layers(Kernels kernels, GpuStream stream, DevicePool pool)
         }
     }
 
+    /// <summary>The same values as float16, in another buffer. This one goes back.</summary>
+    public DeviceBuffer Narrow(DeviceBuffer x, long count)
+    {
+        DeviceBuffer y = pool.Rent(count, DType.F16);
+        kernels.Narrow(stream, x, y, count);
+        Return(x);
+        return y;
+    }
+
     /// <summary>
     /// y = alpha · x Wᵀ + bias + residual, for x [rows][inputs] and W [outputs][inputs], in a rented buffer or
     /// <paramref name="into"/>, which may be the residual.
@@ -21,7 +31,7 @@ internal sealed class Layers(Kernels kernels, GpuStream stream, DevicePool pool)
         DeviceBuffer into = default, float alpha = 1)
     {
         DeviceBuffer y = into.IsNone ? Rent((long)rows * outputs) : into;
-        kernels.LinearFloat(stream, x, weight, bias, residual, y, rows, inputs, outputs, alpha);
+        kernels.LinearFloat(stream, x, weight, bias, residual, y, rows, inputs, outputs, alpha, packed);
         return y;
     }
 }

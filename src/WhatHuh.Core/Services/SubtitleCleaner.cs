@@ -76,7 +76,14 @@ public static partial class SubtitleCleaner
             {
                 subtitle.End = subtitle.Start + MinDuration;
             }
-            if (i + 1 < kept.Count && kept[i + 1].Start > subtitle.Start && subtitle.End > kept[i + 1].Start)
+            if (i + 1 < kept.Count && kept[i + 1].Start <= subtitle.Start)
+            {
+                // Two lines heard at the same moment take turns
+                var end = kept[i + 1].End > subtitle.End ? kept[i + 1].End : subtitle.End;
+                kept[i + 1].Start = subtitle.Start + (end - subtitle.Start) / 2;
+                kept[i + 1].End = end;
+            }
+            if (i + 1 < kept.Count && subtitle.End > kept[i + 1].Start)
             {
                 subtitle.End = kept[i + 1].Start;
             }

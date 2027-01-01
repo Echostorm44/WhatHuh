@@ -1,60 +1,27 @@
 using System.Runtime.CompilerServices;
-using NAudio.Wave;
-using NAudio.Wave.SampleProviders;
 using WhatHuh.Core.Models;
-using Whisper.net;
-using Whisper.net.Ggml;
-using Whisper.net.LibraryLoader;
+using WhatHuh.Speech;
 
 namespace WhatHuh.Core.Services;
 
-public class WhisperTranscriptionService : ITranscriptionService
+/// <summary>Whisper, which writes a chunk as lines. Each becomes a subtitle, timed by its words.</summary>
+public sealed class WhisperTranscriptionService(string modelPath, WhisperModel model, string language = "auto", int beamSize = 1) : ITranscriptionService
 {
-    private readonly WhisperFactory Factory;
-    private readonly string Language;
-    private readonly int BeamSize;
-    private readonly bool HasWordTimes;
-
     // A word's time is when it begins, so the last one needs room to be said
     private static readonly TimeSpan LastWordLength = TimeSpan.FromSeconds(0.6);
 
-    public string Runtime { get; }
+    private readonly WhisperTranscriber Transcriber = new(modelPath, model);
+    private readonly string? Language = WhisperTranscriber.FindLanguage(language);
 
-    static WhisperTranscriptionService()
-    {
-        RuntimeOptions.RuntimeLibraryOrder = 
-        [
-            RuntimeLibrary.Cuda,
-            RuntimeLibrary.Vulkan,
-            RuntimeLibrary.CoreML,
-            RuntimeLibrary.OpenVino,
-            RuntimeLibrary.Cpu,
-            RuntimeLibrary.CpuNoAvx
-        ];
-    }
+    public string Runtime => $"CUDA on the {Transcriber.DeviceName}";
 
-    public WhisperTranscriptionService(string modelPath, GgmlType modelType, 
-        string language = "auto", int beamSize = 1)
-    {
-        // Word times come from the model's own attention, which flash attention doesn't keep.
-        var heads = GetAlignmentHeads(modelType);
-        HasWordTimes = heads != WhisperAlignmentHeadsPreset.None;
-        Factory = WhisperFactory.FromPath(modelPath, new WhisperFactoryOptions
-        {
-            UseDtwTimeStamps = HasWordTimes,
-            HeadsPreset = heads,
-            UseFlashAttention = !HasWordTimes
-        });
-        Runtime = RuntimeOptions.LoadedLibrary?.ToString() ?? "Unknown";
-        Language = language;
-        BeamSize = beamSize;
-    }
+    /// <summary>Why Whisper can't be used here, or null if it can.</summary>
+    public static string? FindProblem(string language) =>
+        !language.Equals("auto", StringComparison.OrdinalIgnoreCase) && WhisperTranscriber.FindLanguage(language) == null
+            ? $"Whisper doesn't know that language ({language}). Use a code such as en, or a name such as English."
+            : WhisperTranscriber.FindProblem();
 
-    public void Dispose()
-    {
-        Factory.Dispose();
-        GC.SuppressFinalize(this);
-    }
+    public void Dispose() => Transcriber.Dispose();
 
     public async IAsyncEnumerable<TranscriptionResult> TranscribeChunksAsync(
         string audioFilePath,
@@ -62,159 +29,46 @@ public class WhisperTranscriptionService : ITranscriptionService
         IProgress<double>? progress = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        var builder = Factory.CreateBuilder()
-            .WithLanguage(Language);
-
-        if (HasWordTimes)
-        {
-            builder.WithTokenTimestamps();
-        }
-        if (BeamSize > 1 && 
-            builder.WithBeamSearchSamplingStrategy() is BeamSearchSamplingStrategyBuilder beamSearch)
-        {
-            beamSearch.WithBeamSize(BeamSize);
-        }
-
-        using var processor = builder.Build();
-
         var sequence = 1;
-        var totalChunks = chunks.Count;
-        var processedChunks = 0;
-
+        var done = 0;
         foreach (var chunk in chunks)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            
-            if (chunk.StartSeconds == null || chunk.EndSeconds == null)
+            if (chunk.StartSeconds is float start && chunk.EndSeconds is float end)
             {
-                continue;
-            }
-
-            using var chunkStream = await AudioChunker.ExtractAsync(audioFilePath, 
-                chunk.StartSeconds.Value, 
-                chunk.EndSeconds.Value);
-
-            await foreach (var result in processor.ProcessAsync(chunkStream, cancellationToken))
-            {
-                var offset = TimeSpan.FromSeconds(chunk.StartSeconds.Value);
-                var (start, end) = HasWordTimes 
-                    ? GetSpokenTimes(result, TimeSpan.FromSeconds(chunk.EndSeconds.Value) - offset) 
-                    : (result.Start, result.End);
-                yield return new TranscriptionResult
+                var samples = await AudioChunker.ReadAsync(audioFilePath, start, end);
+                var lines = await Task.Run(() => Transcriber.Transcribe(samples, Language, beamSize, cancellationToken), cancellationToken);
+                foreach (var line in lines)
                 {
-                    Sequence = sequence++,
-                    Start = start + offset,
-                    End = end + offset,
-                    Text = result.Text,
-                    Words = HasWordTimes ? GetWords(result, start, end, offset) : []
-                };
+                    yield return MakeResult(line, sequence++, TimeSpan.FromSeconds(start), TimeSpan.FromSeconds(end));
+                }
             }
 
-            processedChunks++;
-            progress?.Report((double)processedChunks / totalChunks);
+            progress?.Report((double)++done / chunks.Count);
         }
     }
-
-    private static WhisperAlignmentHeadsPreset GetAlignmentHeads(GgmlType modelType) => modelType switch
-    {
-        GgmlType.Tiny => WhisperAlignmentHeadsPreset.Tiny,
-        GgmlType.TinyEn => WhisperAlignmentHeadsPreset.TinyEn,
-        GgmlType.Base => WhisperAlignmentHeadsPreset.Base,
-        GgmlType.BaseEn => WhisperAlignmentHeadsPreset.BaseEn,
-        GgmlType.Small => WhisperAlignmentHeadsPreset.Small,
-        GgmlType.SmallEn => WhisperAlignmentHeadsPreset.SmallEn,
-        GgmlType.Medium => WhisperAlignmentHeadsPreset.Medium,
-        GgmlType.MediumEn => WhisperAlignmentHeadsPreset.MediumEn,
-        GgmlType.LargeV1 => WhisperAlignmentHeadsPreset.LargeV1,
-        GgmlType.LargeV2 => WhisperAlignmentHeadsPreset.LargeV2,
-        GgmlType.LargeV3 => WhisperAlignmentHeadsPreset.LargeV3,
-        GgmlType.LargeV3Turbo => WhisperAlignmentHeadsPreset.LargeV3Turbo,
-        _ => WhisperAlignmentHeadsPreset.None
-    };
 
     /// <summary>From the first word to the last. Whisper's own times can be seconds out in long audio.</summary>
-    private static (TimeSpan Start, TimeSpan End) GetSpokenTimes(SegmentData result, TimeSpan chunkLength)
+    private static TranscriptionResult MakeResult(WhisperLine line, int sequence, TimeSpan chunkStart, TimeSpan chunkEnd)
     {
-        long first = -1;
-        long last = -1;
-        foreach (var token in result.Tokens)
+        var start = chunkStart + TimeSpan.FromSeconds(line.FirstHeard ?? line.Start);
+        var end = line.LastHeard is double last
+            ? chunkStart + TimeSpan.FromSeconds(last) + LastWordLength
+            : chunkStart + TimeSpan.FromSeconds(line.End);
+        if (end > chunkEnd)
         {
-            if (token.DtwTimestamp < 0 || !IsSpoken(token.Text))
-            {
-                continue;
-            }
-            if (first < 0)
-            {
-                first = token.DtwTimestamp;
-            }
-            last = Math.Max(last, token.DtwTimestamp);
+            end = chunkEnd;
         }
 
-        // In hundredths of a second
-        var start = TimeSpan.FromMilliseconds(first * 10);
-        if (first < 0 || start >= chunkLength)
-        {
-            return (result.Start, result.End);
-        }
-
-        var end = TimeSpan.FromMilliseconds(last * 10) + LastWordLength;
-        return (start, end < chunkLength ? end : chunkLength);
-    }
-
-    /// <summary>A token that starts with a space starts a word. Empty if that doesn't give back the text.</summary>
-    private static List<SpokenWord> GetWords(SegmentData result, TimeSpan start, TimeSpan end, TimeSpan offset)
-    {
-        var texts = result.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-        var times = new List<TimeSpan?>();
-        foreach (var token in result.Tokens)
-        {
-            if (token.Text == null || token.Text.StartsWith("[_") || token.Text.Length == 0)
-            {
-                continue;
-            }
-            if (times.Count == 0 || char.IsWhiteSpace(token.Text[0]))
-            {
-                times.Add(null);
-            }
-            if (times[^1] == null && token.DtwTimestamp >= 0 && IsSpoken(token.Text))
-            {
-                times[^1] = TimeSpan.FromMilliseconds(token.DtwTimestamp * 10);
-            }
-        }
-
-        if (times.Count != texts.Length)
-        {
-            return [];
-        }
-
-        var words = new List<SpokenWord>(texts.Length);
+        var words = new List<SpokenWord>(line.Words.Count);
         var previous = start;
-        for (int i = 0; i < texts.Length; i++)
+        foreach (var word in line.Words)
         {
-            var time = times[i] ?? previous;
+            // A word with nothing to hear goes with the one before it
+            var time = word.Start is double heard ? chunkStart + TimeSpan.FromSeconds(heard) : previous;
             previous = time < previous ? previous : time > end ? end : time;
-            words.Add(new SpokenWord(texts[i], previous + offset));
+            words.Add(new SpokenWord(word.Text, previous));
         }
-        return words;
-    }
-
-    // Not punctuation, nor a marker such as [_TT_500]. Part of a character, as in Japanese, has no readable text.
-    private static bool IsSpoken(string? text) =>
-        string.IsNullOrEmpty(text) || 
-        (!text.StartsWith("[_") && text.Any(c => char.IsLetterOrDigit(c) || c == '\uFFFD'));
-
-    public static async Task<MemoryStream> ResampleToWhisperFormatAsync(Stream inputStream)
-    {
-        var wavStream = new MemoryStream();
-
-        await Task.Run(() =>
-        {
-            using var reader = new WaveFileReader(inputStream);
-            var resampler = new WdlResamplingSampleProvider(reader.ToSampleProvider(), 16000);
-            WaveFileWriter.WriteWavFileToStream(wavStream, resampler.ToWaveProvider16());
-        });
-
-        wavStream.Position = 0;
-        return wavStream;
+        return new TranscriptionResult { Sequence = sequence, Start = start, End = end, Text = line.Text, Words = words };
     }
 }

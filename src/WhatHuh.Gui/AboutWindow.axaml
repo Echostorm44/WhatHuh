@@ -36,8 +36,8 @@
             <Button Content="GitHub - Adam Marciniec" 
                     Click="OpenGitHub_Click"
                     HorizontalAlignment="Left"/>
-            <Button Content="Whisper.Net by Sandro Hanea" 
-                    Click="OpenWhisperNet_Click"
+            <Button Content="Whisper by OpenAI" 
+                    Click="OpenWhisper_Click"
                     HorizontalAlignment="Left"/>
             <Button Content="Silero VAD" 
                     Click="OpenSileroVad_Click"

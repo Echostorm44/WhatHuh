@@ -16,9 +16,9 @@ public partial class AboutWindow : Window
         OpenUrl("https://github.com/Echostorm44");
     }
 
-    private void OpenWhisperNet_Click(object? sender, RoutedEventArgs e)
+    private void OpenWhisper_Click(object? sender, RoutedEventArgs e)
     {
-        OpenUrl("https://github.com/sandrohanea/whisper.net");
+        OpenUrl("https://github.com/openai/whisper");
     }
 
     private void OpenSileroVad_Click(object? sender, RoutedEventArgs e)

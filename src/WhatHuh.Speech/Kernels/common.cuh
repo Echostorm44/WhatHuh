@@ -1,11 +1,13 @@
-// What the kernels share. Values are float32, and large weights bfloat16: kernels that take both are told which by a small
-// number.
+// What the kernels share. Values are float32, and large weights bfloat16 or float16: kernels are told which by a small number.
 #pragma once
 
 #include <cuda_bf16.h>
+#include <cuda_fp16.h>
 #include <stdint.h>
 
+// Must match DType in Kernels.cs.
 #define TYPE_F32 0
+#define TYPE_F16 1
 #define TYPE_BF16 2
 
 // The standard -INFINITY trips a conversion warning under nvcc.
@@ -13,7 +15,9 @@
 
 __device__ __forceinline__ float load_float(const void* p, long long i, int type)
 {
-    return type == TYPE_BF16 ? __bfloat162float(static_cast<const __nv_bfloat16*>(p)[i]) : static_cast<const float*>(p)[i];
+    return type == TYPE_BF16 ? __bfloat162float(static_cast<const __nv_bfloat16*>(p)[i])
+        : type == TYPE_F16 ? __half2float(static_cast<const __half*>(p)[i])
+        : static_cast<const float*>(p)[i];
 }
 
 __device__ __forceinline__ float silu(float x)

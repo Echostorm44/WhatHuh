@@ -14,13 +14,13 @@ internal sealed record GpuInfo(int Ordinal, string Name, int Major, int Minor, l
     public bool Supported => Major * 10 + Minor >= MinimumCapability;
 }
 
-/// <summary>What was found when looking for a GPU Cohere Transcribe can use: one of them, or in plain words what's wrong.</summary>
+/// <summary>What was found when looking for a GPU the speech models can use: one of them, or in plain words what's wrong.</summary>
 internal sealed record GpuReport(GpuInfo? Best, string? Problem);
 
 /// <summary>Finds NVIDIA GPUs through the driver. Never throws.</summary>
 internal static unsafe class GpuDetection
 {
-    private const string Needs = "Cohere Transcribe needs an NVIDIA RTX 30 series or newer";
+    private const string Needs = "WhatHuh needs an NVIDIA RTX 30 series or newer";
 
     public static GpuReport Detect()
     {
@@ -45,7 +45,7 @@ internal static unsafe class GpuDetection
         }
         catch (EntryPointNotFoundException)
         {
-            return new GpuReport(null, "The NVIDIA driver is too old for Cohere Transcribe. Update it from nvidia.com.");
+            return new GpuReport(null, "The NVIDIA driver is too old for WhatHuh. Update it from nvidia.com.");
         }
         catch (CudaException e)
         {

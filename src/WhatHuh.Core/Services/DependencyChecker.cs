@@ -1,14 +1,11 @@
 using System.Diagnostics;
 using WhatHuh.Speech;
 using WhatHuh.Core.Models;
-using Whisper.net;
-using Whisper.net.Ggml;
 
 namespace WhatHuh.Core.Services;
 
 public static class DependencyChecker
 {
-    private const string SileroVadModelUrl = "https://huggingface.co/deepghs/silero-vad-onnx/resolve/main/silero_vad.onnx";
     private const string SileroVadModelFileName = "silero_vad.onnx";
 
     public static bool IsFfmpegAvailable()
@@ -35,132 +32,25 @@ public static class DependencyChecker
         }
     }
 
-    public static bool IsSileroVadModelAvailable(string appPath)
-    {
-        var modelPath = Path.Combine(appPath, SileroVadModelFileName);
-        return File.Exists(modelPath);
-    }
+    public static string SileroVadModelPath => ModelFolder.GetPath(SileroVadModelFileName);
 
-    public static string GetSileroVadModelPath(string appPath) => Path.Combine(appPath, SileroVadModelFileName);
+    public static bool IsSileroVadModelAvailable => ModelFolder.Has(SileroVadModelFileName);
 
-    public static bool IsWhisperModelAvailable(string appPath, string modelFileName)
-    {
-        var modelPath = Path.Combine(appPath, modelFileName);
-        return File.Exists(modelPath);
-    }
-
-    public static string GetWhisperModelPath(string appPath, string modelFileName) => Path.Combine(appPath, modelFileName);
-
-    public static async Task<bool> DownloadSileroVadModelAsync(string appPath, IProgress<double>? progress = null)
-    {
-        var modelPath = Path.Combine(appPath, SileroVadModelFileName);
-
-        try
-        {
-            var handler = new HttpClientHandler
-            {
-                AllowAutoRedirect = true,
-                MaxAutomaticRedirections = 10
-            };
-            
-            using var httpClient = new HttpClient(handler);
-            httpClient.DefaultRequestHeaders.Add("User-Agent", "WhatHuh/2.0");
-            
-            using var response = await httpClient.GetAsync(SileroVadModelUrl, 
-                HttpCompletionOption.ResponseHeadersRead);
-            response.EnsureSuccessStatusCode();
-
-            var totalBytes = response.Content.Headers.ContentLength ?? -1;
-            var canReportProgress = totalBytes > 0 && progress != null;
-
-            await using var contentStream = await response.Content.ReadAsStreamAsync();
-            await using var fileStream = new FileStream(modelPath, FileMode.Create, 
-                FileAccess.Write, FileShare.None, 8192, true);
-
-            var buffer = new byte[8192];
-            long totalBytesRead = 0;
-            int bytesRead;
-
-            while ((bytesRead = await contentStream.ReadAsync(buffer)) > 0)
-            {
-                await fileStream.WriteAsync(buffer.AsMemory(0, bytesRead));
-                totalBytesRead += bytesRead;
-
-                if (canReportProgress)
-                {
-                    progress!.Report((double)totalBytesRead / totalBytes);
-                }
-            }
-
-            // Verify the downloaded file is valid (should be > 1MB for VAD model)
-            if (totalBytesRead < 1_000_000)
-            {
-                File.Delete(modelPath);
-                return false;
-            }
-
-            return true;
-        }
-        catch
-        {
-            if (File.Exists(modelPath))
-            {
-                File.Delete(modelPath);
-            }
-            return false;
-        }
-    }
+    /// <summary>Downloads Silero VAD, or throws saying why it couldn't.</summary>
+    public static Task DownloadSileroVadModelAsync(IProgress<string>? status = null, 
+        IProgress<(long Downloaded, long Total)>? progress = null, CancellationToken cancellationToken = default) =>
+        SileroModel.DownloadAsync(SileroVadModelPath, status, progress, cancellationToken);
 
     /// <summary>Why the chosen model can't be used here, or null if it can.</summary>
     public static string? FindModelProblem(WhisperModelOption model, string language = "auto") =>
-        model.Engine == SpeechEngine.Cohere ? CohereTranscriptionService.FindProblem(language) : null;
+        model.Engine == SpeechEngine.Cohere ? CohereTranscriptionService.FindProblem(language) : WhisperTranscriptionService.FindProblem(language);
 
     /// <summary>Downloads a model, or throws saying why it couldn't.</summary>
-    public static async Task DownloadModelAsync(string appPath, WhisperModelOption model, IProgress<string>? status = null,
+    public static Task DownloadModelAsync(WhisperModelOption model, IProgress<string>? status = null,
         IProgress<(long Downloaded, long Total)>? progress = null, CancellationToken cancellationToken = default)
     {
-        if (model.Engine == SpeechEngine.Cohere)
-        {
-            await CohereModel.DownloadAsync(Path.Combine(appPath, model.FileName), status, progress, cancellationToken);
-            return;
-        }
-
-        status?.Report($"Downloading {model.DisplayName}");
-        if (!await DownloadWhisperModelAsync(appPath, model.EnumType, model.FileName, model.ExpectedSizeBytes, progress))
-        {
-            throw new InvalidOperationException($"Failed to download {model.DisplayName}");
-        }
-    }
-
-    private static async Task<bool> DownloadWhisperModelAsync(string appPath, GgmlType modelType, string fileName, long expectedSize = 0, IProgress<(long Downloaded, long Total)>? progress = null)
-    {
-        var modelPath = Path.Combine(appPath, fileName);
-
-        try
-        {
-            using var modelStream = await WhisperGgmlDownloader.Default.GetGgmlModelAsync(modelType);
-            await using var fileStream = new FileStream(modelPath, FileMode.Create, FileAccess.Write, FileShare.None, 8192, true);
-
-            var buffer = new byte[81920];
-            long totalBytesRead = 0;
-            int bytesRead;
-
-            while ((bytesRead = await modelStream.ReadAsync(buffer)) > 0)
-            {
-                await fileStream.WriteAsync(buffer.AsMemory(0, bytesRead));
-                totalBytesRead += bytesRead;
-                progress?.Report((totalBytesRead, expectedSize));
-            }
-
-            return true;
-        }
-        catch
-        {
-            if (File.Exists(modelPath))
-            {
-                File.Delete(modelPath);
-            }
-            return false;
-        }
+        return model.Engine == SpeechEngine.Cohere
+            ? CohereModel.DownloadAsync(model.FilePath, status, progress, cancellationToken)
+            : model.Whisper!.DownloadAsync(model.FilePath, status, progress, cancellationToken);
     }
 }

@@ -12,19 +12,19 @@ WhatHuh comes from the frustration of there not being an easy way to get or crea
 
 ## Features
 
-- **Cross-platform** - AvaloniaUI GUI works on Windows, macOS, and Linux
-- **CLI Support** - Spectre.Console-powered command line interface for scripting
+- **GUI and CLI** - A simple window, and a command line for scripting
 - **Whole-Recording Transcription** - Cuts the audio at quiet moments, so no dialogue is skipped and repetition loops can't spread
 - **Word-Accurate Timing** - Subtitles start when the first word is spoken
 - **Readable Subtitles** - Never more than two lines at a time, split where the speaker pauses
-- **Cohere Transcribe** - The most accurate choice, run by WhatHuh's own GPU code, with no Python or CUDA toolkit to install
+- **Cohere Transcribe and Whisper** - Both run on WhatHuh's own GPU code, with no Python or CUDA toolkit to install
 - **Voice Activity Detection (VAD)** - Silero VAD helps remove text the models make up over silence
-- **Multiple Whisper Backends** - Automatically uses CUDA, Vulkan, CoreML, OpenVINO, or CPU
+- **Checked Downloads** - Every model comes straight from its maker, pinned to one version and checked against its SHA-256
 - **Optional Audio Filter** - FFmpeg noise reduction and normalization (`--audio-filter`)
 - **Native AOT** - Self-contained executables with no runtime dependency
 
 ## Requirements
 
+- **Windows** and an **NVIDIA RTX 30 series** GPU or newer, with an up-to-date driver
 - **[FFmpeg](https://ffmpeg.org/)** - Must be installed and available in PATH
 
 ## CLI Usage
@@ -63,10 +63,10 @@ WhatHuh comes from the frustration of there not being an easy way to get or crea
 # Transcribe a single file
 whathuh -t video.mp4
 
-# Use Cohere Transcribe for best accuracy (NVIDIA RTX 30 series or newer)
+# Use Cohere Transcribe for best accuracy
 whathuh -t video.mp4 -m cohere
 
-# Use Whisper large-v3 on other hardware
+# Use Whisper large-v3 for languages Cohere doesn't know
 whathuh -t video.mp4 -m large-v3
 
 # English only, disable VAD
@@ -90,16 +90,19 @@ whathuh -i
 
 ## Speech Models
 
-Models are downloaded automatically on first use. **Use Cohere if you have the GPU for it, and Large-v3 if you don't.**
+Models are downloaded automatically on first use. **Use Cohere if it knows the language, and Large-v3 if it doesn't.**
 
-| Model | Description |
-|-------|-------------|
-| Base | Fast and surprisingly accurate for most use cases |
-| Base-en | Base with special English training |
-| Small | Better accuracy, more resources |
-| Medium | High accuracy, significant resources |
-| Large-v3 | The best of Whisper, 99 languages, requires significant VRAM |
-| Cohere | Best accuracy and word timing, 14 languages, NVIDIA RTX 30 series or newer on Windows |
+They're kept in `%LOCALAPPDATA%\WhatHuh\models`, which the GUI and CLI share. A model next to the program is used from there instead.
+
+| Model | Download | Description |
+|-------|----------|-------------|
+| Base | 290 MB | Fast and surprisingly accurate for most use cases |
+| Small | 970 MB | Better accuracy |
+| Medium | 3.1 GB | High accuracy |
+| Large-v3 | 3.1 GB | The best of Whisper, 100 languages |
+| Cohere | 4.3 GB | Best accuracy and word timing, 14 languages |
+
+Base, Small and Medium also come in English-only versions: `base-en`, `small-en` and `medium-en`.
 
 Words that differ from the official subtitles, on average over five TV episodes (official subtitles often shorten what's said, so none can reach zero):
 
@@ -108,18 +111,7 @@ Words that differ from the official subtitles, on average over five TV episodes 
 | Cohere | 6.7% |
 | Large-v3 | 8.1% |
 
-Cohere Transcribe 2 understands English, French, German, Italian, Spanish, Portuguese, Greek, Dutch, Polish, Arabic, Vietnamese, Chinese, Japanese and Korean. It needs about 5 GB of VRAM, and a 4.3 GB download from its maker.
-
-## Runtime Selection
-
-For Whisper, Whisper.net automatically selects the best available runtime:
-
-1. **[CUDA](https://developer.nvidia.com/cuda-13-0-0-download-archive)** - NVidia GPUs with CUDA drivers
-    Requires [CUDA](https://developer.nvidia.com/cuda-13-0-0-download-archive) 13.1 or later and updated NVIDIA drivers!
-2. **Vulkan** - Vulkan support
-3. **CoreML** - Apple Silicon Macs
-4. **OpenVINO** - Intel hardware acceleration
-5. **CPU** - Universal fallback
+Cohere Transcribe 2 understands English, French, German, Italian, Spanish, Portuguese, Greek, Dutch, Polish, Arabic, Vietnamese, Chinese, Japanese and Korean. It needs about 5 GB of VRAM.
 
 ## Voice Activity Detection
 
@@ -144,7 +136,7 @@ dotnet run --project src/WhatHuh.Cli -- --help
 
 ## Credits
 
-- [Whisper.net](https://github.com/sandrohanea/whisper.net) by Sandro Hanea
+- [Whisper](https://github.com/openai/whisper) by OpenAI
 - [Cohere Transcribe](https://huggingface.co/CohereLabs/cohere-transcribe-2.0) by Cohere Labs
 - [Silero VAD](https://github.com/snakers4/silero-vad) by Silero Team
 - [Spectre.Console](https://spectreconsole.net/)

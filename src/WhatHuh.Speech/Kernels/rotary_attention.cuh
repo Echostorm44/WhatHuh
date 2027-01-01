@@ -25,20 +25,40 @@ extern "C" __global__ void __launch_bounds__(256) rms_norm_float(const float* x,
     }
 }
 
-// The same as multiply_float for a few rows of x, where a tile would spend its time waiting: a block makes one value of y.
-extern "C" __global__ void __launch_bounds__(256) multiply_few(const float* x, const void* weight, const float* bias, const float* residual, float* y,
-    int inputs, int outputs, float alpha, int packed)
+// Four values of a large weight at once.
+__device__ __forceinline__ float4 load_four(const void* p, long long i, int type)
 {
-    __shared__ float scratch[8];
-    const long long column = blockIdx.x, i = blockIdx.y * (long long)outputs + column;
-    const float *row = x + blockIdx.y * (long long)inputs;
-    float sum = 0.0f;
-    for (int k = threadIdx.x; k < inputs; k += blockDim.x)
+    if (type == TYPE_F32)
     {
-        sum += row[k] * load_float(weight, column * inputs + k, packed ? TYPE_BF16 : TYPE_F32);
+        return static_cast<const float4*>(p)[i];
     }
-    sum = block_sum(sum, scratch);
-    if (threadIdx.x == 0)
+    const uint2 bits = static_cast<const uint2*>(p)[i];
+    const float2 a = type == TYPE_F16 ? __half22float2(*reinterpret_cast<const __half2*>(&bits.x)) : __bfloat1622float2(*reinterpret_cast<const __nv_bfloat162*>(&bits.x));
+    const float2 b = type == TYPE_F16 ? __half22float2(*reinterpret_cast<const __half2*>(&bits.y)) : __bfloat1622float2(*reinterpret_cast<const __nv_bfloat162*>(&bits.y));
+    return make_float4(a.x, a.y, b.x, b.y);
+}
+
+// The same as multiply_float for a few rows of x, where a tile would spend its time waiting: a warp makes one value of y.
+// There's a multiple of four inputs.
+extern "C" __global__ void __launch_bounds__(256) multiply_few(const float* x, const void* weight, const float* bias, const float* residual, float* y,
+    int inputs, int outputs, float alpha, int type)
+{
+    const int lane = threadIdx.x & 31, fours = inputs / 4;
+    const long long column = (long long)blockIdx.x * 8 + (threadIdx.x >> 5), i = blockIdx.y * (long long)outputs + column;
+    if (column >= outputs)
+    {
+        return;
+    }
+    const float4* row = reinterpret_cast<const float4*>(x + blockIdx.y * (long long)inputs);
+    const long long base = column * fours;
+    float sum = 0.0f;
+    for (int k = lane; k < fours; k += 32)
+    {
+        const float4 a = row[k], b = load_four(weight, base + k, type);
+        sum += a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
+    }
+    sum = warp_sum(sum);
+    if (lane == 0)
     {
         y[i] = alpha * sum + (bias ? bias[column] : 0.0f) + (residual ? residual[i] : 0.0f);
     }

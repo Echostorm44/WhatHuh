@@ -11,6 +11,8 @@
   <ItemGroup>
     <EmbeddedResource Include="cohere-pieces.json.gz" LogicalName="cohere-pieces.json.gz" />
     <EmbeddedResource Include="cohere-timing-pieces.json.gz" LogicalName="cohere-timing-pieces.json.gz" />
+    <EmbeddedResource Include="whisper-tokens.gz" LogicalName="whisper-tokens.gz" />
+    <EmbeddedResource Include="whisper-english-tokens.gz" LogicalName="whisper-english-tokens.gz" />
   </ItemGroup>
 
   <Import Project="Kernels/Kernels.targets" />

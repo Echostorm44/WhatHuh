@@ -3,6 +3,7 @@ using System.CommandLine;
 using System.CommandLine.Invocation;
 using WhatHuh.Core.Models;
 using WhatHuh.Core.Services;
+using WhatHuh.Speech;
 
 namespace WhatHuh.Cli;
 
@@ -172,16 +173,16 @@ public class Program
           -b, --beam-size <n>     Whisper beam size, slower above 1 (default: 1)
         
         SPEECH MODELS:
-          base        ~142 MB   Fast, good for clear audio
-          base-en     ~142 MB   English-only base model
-          small       ~466 MB   Better accuracy, moderate speed
-          small-en    ~466 MB   English-only small model
-          medium      ~1.5 GB   High accuracy, slower
-          medium-en   ~1.5 GB   English-only medium model
-          large-v1    ~2.9 GB   Large Whisper (original)
-          large-v2    ~2.9 GB   Large Whisper (improved)
-          large-v3    ~2.9 GB   Best of Whisper, 99 languages
-          cohere      ~4.3 GB   Most accurate, 14 languages, NVIDIA RTX 30 series or newer
+          base        ~290 MB   Fast, good for clear audio
+          base-en     ~290 MB   English-only base model
+          small       ~970 MB   Better accuracy, moderate speed
+          small-en    ~970 MB   English-only small model
+          medium      ~3.1 GB   High accuracy, slower
+          medium-en   ~3.1 GB   English-only medium model
+          large-v1    ~6.2 GB   Large Whisper (original)
+          large-v2    ~6.2 GB   Large Whisper (improved)
+          large-v3    ~3.1 GB   Best of Whisper, 100 languages
+          cohere      ~4.3 GB   Most accurate, 14 languages
         
         ══════════════════════════════════════════════════════════════════════════════
         SETUP COMMAND (-s, setup)
@@ -237,7 +238,6 @@ public class Program
 
     var options = new TranscriptionPipelineOptions
     {
-        AppPath = AppContext.BaseDirectory,
         Model = modelOpt,
         Language = language,
         UseVad = !noVad,
@@ -276,10 +276,7 @@ public class Program
         }
 
         // Check if we need to download the model first
-        var whisperModelPath = DependencyChecker.GetWhisperModelPath(
-            options.AppPath, options.Model.FileName);
-        
-        if (!File.Exists(whisperModelPath))
+        if (!options.Model.IsDownloaded)
         {
             await AnsiConsole.Progress()
                 .AutoClear(false)
@@ -290,7 +287,7 @@ public class Program
                     new SpinnerColumn())
                 .StartAsync(async ctx =>
                 {
-                    await DownloadModelAsync(ctx, options.AppPath, options.Model, cancellationToken);
+                    await DownloadModelAsync(ctx, options.Model, cancellationToken);
                 });
             
             AnsiConsole.MarkupLine($"[green]✓[/] Downloaded {options.Model.DisplayName}");
@@ -374,13 +371,13 @@ public class Program
         }
     }
 
-    private static async Task DownloadModelAsync(ProgressContext ctx, string appPath, WhisperModelOption model,
+    private static async Task DownloadModelAsync(ProgressContext ctx, WhisperModelOption model,
         CancellationToken cancellationToken)
     {
         var task = ctx.AddTask($"[cyan]Downloading {model.DisplayName.EscapeMarkup()}[/]", maxValue: model.ExpectedSizeBytes);
         var status = new Progress<string>(msg => task.Description = $"[cyan]{msg.EscapeMarkup()}[/]");
         var progress = new Progress<(long Downloaded, long Total)>(p => task.Value = p.Downloaded);
-        await DependencyChecker.DownloadModelAsync(appPath, model, status, progress, cancellationToken);
+        await DependencyChecker.DownloadModelAsync(model, status, progress, cancellationToken);
         task.Value = task.MaxValue;
     }
 
@@ -389,8 +386,6 @@ public class Program
     {
     AnsiConsole.Write(new Rule("[cyan]WhatHuh Setup[/]").RuleStyle("grey"));
     AnsiConsole.WriteLine();
-
-    var appPath = AppContext.BaseDirectory;
 
     if (all || ffmpeg)
     {
@@ -402,7 +397,7 @@ public class Program
 
     if (all || vad)
     {
-        if (DependencyChecker.IsSileroVadModelAvailable(appPath))
+        if (DependencyChecker.IsSileroVadModelAvailable)
         {
             AnsiConsole.MarkupLine("[green]✓[/] Silero VAD model already downloaded");
         }
@@ -418,17 +413,19 @@ public class Program
                     new SpinnerColumn())
                 .StartAsync(async ctx =>
                 {
-                    var task = ctx.AddTask("[cyan]Downloading Silero VAD model[/]");
-                    var progress = new Progress<double>(p => task.Value = p * 100);
-                    var success = await DependencyChecker
-                        .DownloadSileroVadModelAsync(appPath, progress);
-                    task.Value = 100;
-                    if (!success)
+                    var task = ctx.AddTask("[cyan]Downloading Silero VAD model[/]", maxValue: SileroModel.DownloadBytes);
+                    var progress = new Progress<(long Downloaded, long Total)>(p => task.Value = p.Downloaded);
+                    try
                     {
-                        AnsiConsole.MarkupLine("[red]✗[/] Failed to download VAD model");
+                        await DependencyChecker.DownloadSileroVadModelAsync(null, progress, CancellationToken.None);
+                        task.Value = task.MaxValue;
+                    }
+                    catch (Exception ex)
+                    {
+                        AnsiConsole.MarkupLine($"[red]✗[/] {ex.Message.EscapeMarkup()}");
                     }
                 });
-            if (DependencyChecker.IsSileroVadModelAvailable(appPath))
+            if (DependencyChecker.IsSileroVadModelAvailable)
             {
                 AnsiConsole.MarkupLine("[green]✓[/] Silero VAD model downloaded");
             }
@@ -446,8 +443,7 @@ public class Program
         }
         else
         {
-            if (DependencyChecker.IsWhisperModelAvailable(appPath, 
-                modelOpt.FileName))
+            if (modelOpt.IsDownloaded)
             {
                 AnsiConsole.MarkupLine($"[green]✓[/] " +
                     $"{modelOpt.DisplayName} already downloaded");
@@ -465,15 +461,14 @@ public class Program
                     {
                         try
                         {
-                            await DownloadModelAsync(ctx, appPath, modelOpt, CancellationToken.None);
+                            await DownloadModelAsync(ctx, modelOpt, CancellationToken.None);
                         }
                         catch (Exception ex)
                         {
                             AnsiConsole.MarkupLine($"[red]✗[/] {ex.Message.EscapeMarkup()}");
                         }
                     });
-                if (DependencyChecker.IsWhisperModelAvailable(appPath, 
-                        modelOpt.FileName))
+                if (modelOpt.IsDownloaded)
                 {
                     AnsiConsole.MarkupLine($"[green]✓[/] " +
                         $"{modelOpt.DisplayName} downloaded");
@@ -491,13 +486,12 @@ public class Program
         AnsiConsole.Write(new Rule("[cyan]WhatHuh System Info[/]").RuleStyle("grey"));
         AnsiConsole.WriteLine();
 
-        var appPath = AppContext.BaseDirectory;
-
         var systemTable = new Table().Border(TableBorder.Rounded)
             .BorderColor(Color.Grey);
         systemTable.AddColumn("[bold]System[/]");
         systemTable.AddColumn("[bold]Value[/]");
-        systemTable.AddRow("Application Path", appPath);
+        systemTable.AddRow("Application Path", AppContext.BaseDirectory.EscapeMarkup());
+        systemTable.AddRow("Models Folder", ModelFolder.Shared.EscapeMarkup());
         systemTable.AddRow(".NET Version", Environment.Version.ToString());
         systemTable.AddRow("OS", Environment.OSVersion.ToString());
         systemTable.AddRow("64-bit Process", Environment.Is64BitProcess 
@@ -511,8 +505,7 @@ public class Program
         depsTable.AddColumn("[bold]Status[/]");
         depsTable.AddRow("FFmpeg", DependencyChecker.IsFfmpegAvailable() 
             ? "[green]Available[/]" : "[red]Not Found[/]");
-        depsTable.AddRow("Silero VAD", DependencyChecker
-            .IsSileroVadModelAvailable(appPath) ? "[green]Downloaded[/]" 
+        depsTable.AddRow("Silero VAD", DependencyChecker.IsSileroVadModelAvailable ? "[green]Downloaded[/]" 
             : "[yellow]Not Downloaded[/]");
         AnsiConsole.Write(depsTable);
         AnsiConsole.WriteLine();
@@ -523,8 +516,7 @@ public class Program
         modelsTable.AddColumn("[bold]Status[/]");
         foreach (var model in WhisperModelOption.GetDefaultOptions())
         {
-            var status = DependencyChecker.IsWhisperModelAvailable(appPath, 
-                model.FileName)
+            var status = model.IsDownloaded
                 ? "[green]Downloaded[/]"
                 : "[grey]Not Downloaded[/]";
             modelsTable.AddRow(model.DisplayName, status);
@@ -539,16 +531,16 @@ public class Program
         table.AddColumn("[bold]Model[/]");
         table.AddColumn("[bold]Size[/]");
         table.AddColumn("[bold]Description[/]");
-        table.AddRow("base", "~142 MB", "Fast, good for clear audio");
-        table.AddRow("base-en", "~142 MB", "English-only base model");
-        table.AddRow("small", "~466 MB", "Better accuracy, moderate speed");
-        table.AddRow("small-en", "~466 MB", "English-only small model");
-        table.AddRow("medium", "~1.5 GB", "High accuracy, slower");
-        table.AddRow("medium-en", "~1.5 GB", "English-only medium model");
-        table.AddRow("large-v1", "~2.9 GB", "Large Whisper (original)");
-        table.AddRow("large-v2", "~2.9 GB", "Large Whisper (improved)");
-        table.AddRow("large-v3", "~2.9 GB", "Best of Whisper, 99 languages");
-        table.AddRow("cohere", "~4.3 GB", "Most accurate, 14 languages, NVIDIA RTX 30 series or newer");
+        table.AddRow("base", "~290 MB", "Fast, good for clear audio");
+        table.AddRow("base-en", "~290 MB", "English-only base model");
+        table.AddRow("small", "~970 MB", "Better accuracy, moderate speed");
+        table.AddRow("small-en", "~970 MB", "English-only small model");
+        table.AddRow("medium", "~3.1 GB", "High accuracy, slower");
+        table.AddRow("medium-en", "~3.1 GB", "English-only medium model");
+        table.AddRow("large-v1", "~6.2 GB", "Large Whisper (original)");
+        table.AddRow("large-v2", "~6.2 GB", "Large Whisper (improved)");
+        table.AddRow("large-v3", "~3.1 GB", "Best of Whisper, 100 languages");
+        table.AddRow("cohere", "~4.3 GB", "Most accurate, 14 languages");
         AnsiConsole.Write(table);
     }
 

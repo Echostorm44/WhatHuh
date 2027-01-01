@@ -14,14 +14,12 @@ public partial class MainWindow : Window
     public ObservableCollection<string> FilesToConvert { get; set; } = [];
     public List<WhisperModelOption> ModelOptions { get; set; }
     public WhisperModelOption SelectedModel { get; set; }
-    public string AppRootPath { get; set; }
     private CancellationTokenSource? Cts;
 
     public MainWindow()
     {
         InitializeComponent();
 
-        AppRootPath = AppContext.BaseDirectory;
         ModelOptions = WhisperModelOption.GetDefaultOptions();
         SelectedModel = ModelOptions[0];
 
@@ -195,7 +193,6 @@ public partial class MainWindow : Window
 
             var options = new TranscriptionPipelineOptions
             {
-                AppPath = AppRootPath,
                 Model = SelectedModel,
                 Language = language,
                 UseVad = UseVadCheckBox.IsChecked == true
@@ -208,43 +205,24 @@ public partial class MainWindow : Window
             }
 
             // Check if we need to download models first
-            if (!DependencyChecker.IsWhisperModelAvailable(AppRootPath, 
-                SelectedModel.FileName))
+            ProgressBar.IsIndeterminate = false;
+            ProgressBar.Maximum = 1;
+            var doing = "";
+            var downloadStatus = new Progress<string>(msg => StatusText.Text = doing = msg);
+            var downloadProgress = new Progress<(long Downloaded, long Total)>(p =>
             {
-                ProgressBar.IsIndeterminate = false;
-                ProgressBar.Maximum = 1;
-
-                var doing = "";
-                var downloadStatus = new Progress<string>(msg => StatusText.Text = doing = msg);
-                var downloadProgress = new Progress<(long Downloaded, long Total)>(p =>
-                {
-                    ProgressBar.Value = (double)p.Downloaded / p.Total;
-                    StatusText.Text = $"{doing}: {p.Downloaded / 1024.0 / 1024.0:F1} / {p.Total / 1024.0 / 1024.0:F0} MB";
-                });
-
-                await DependencyChecker.DownloadModelAsync(AppRootPath, SelectedModel, 
-                    downloadStatus, downloadProgress, cancellationToken);
-
-                ProgressBar.Value = 0;
-            }
-
-            if (options.UseVad && !DependencyChecker.IsSileroVadModelAvailable(
-                AppRootPath))
+                ProgressBar.Value = (double)p.Downloaded / p.Total;
+                StatusText.Text = $"{doing}: {p.Downloaded / 1024.0 / 1024.0:F1} / {p.Total / 1024.0 / 1024.0:F0} MB";
+            });
+            if (!SelectedModel.IsDownloaded)
             {
-                StatusText.Text = "Downloading VAD model...";
-                ProgressBar.IsIndeterminate = true;
-
-                var success = await DependencyChecker.DownloadSileroVadModelAsync(
-                    AppRootPath);
-
-                ProgressBar.IsIndeterminate = false;
-
-                if (!success)
-                {
-                    StatusText.Text = "Failed to download VAD model";
-                    return;
-                }
+                await DependencyChecker.DownloadModelAsync(SelectedModel, downloadStatus, downloadProgress, cancellationToken);
             }
+            if (options.UseVad && !DependencyChecker.IsSileroVadModelAvailable)
+            {
+                await DependencyChecker.DownloadSileroVadModelAsync(downloadStatus, downloadProgress, cancellationToken);
+            }
+            ProgressBar.Value = 0;
 
             using var pipeline = new TranscriptionPipeline(options);
 

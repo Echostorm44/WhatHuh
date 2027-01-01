@@ -74,7 +74,7 @@
                               HorizontalAlignment="Stretch"
                               Padding="12,8"
                               SelectionChanged="ModelComboBox_SelectionChanged"
-                              ToolTip.Tip="Cohere Transcribe is the most accurate, knows 14 languages and needs an NVIDIA RTX 30 series or newer. The others are Whisper, which runs on anything: larger is more accurate but slower."/>
+                              ToolTip.Tip="Cohere Transcribe is the most accurate and knows 14 languages. The others are Whisper, which knows 100: larger is more accurate but slower."/>
                     
                     <TextBlock Text="LANGUAGE" Margin="0,20,0,8"
                                Classes="SectionLabel"/>

@@ -1,4 +1,6 @@
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 
 namespace WhatHuh.Speech;
@@ -78,6 +80,30 @@ internal sealed class ModelFile : IDisposable
         {
             values[i] = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadUInt16LittleEndian(raw.AsSpan(i * 2)) << 16);
         }
+        return values;
+    }
+
+    /// <summary>A float16 or float32 tensor's values as float16.</summary>
+    public Half[] ReadHalves(string name)
+    {
+        byte[] raw = ReadBytes(name);
+        if (Entries[name].Type == "F16")
+        {
+            return MemoryMarshal.Cast<byte, Half>(raw).ToArray();
+        }
+        if (Entries[name].Type != "F32")
+        {
+            throw new InvalidDataException($"{name} is {Entries[name].Type}, not F16 or F32.");
+        }
+        var values = new Half[raw.Length / sizeof(float)];
+        Parallel.ForEach(Partitioner.Create(0, values.Length), range =>
+        {
+            ReadOnlySpan<float> wide = MemoryMarshal.Cast<byte, float>(raw);
+            for (int i = range.Item1; i < range.Item2; i++)
+            {
+                values[i] = (Half)wide[i];
+            }
+        });
         return values;
     }
 

@@ -113,4 +113,20 @@ public static class AudioChunker
 
         return memoryStream;
     }
+
+    /// <summary>Part of a recording as mono 16 kHz samples.</summary>
+    public static async Task<float[]> ReadAsync(string audioFilePath, float startSeconds, float endSeconds)
+    {
+        using var wav = await ExtractAsync(audioFilePath, startSeconds, endSeconds);
+        using var reader = new WaveFileReader(wav);
+        var samples = new float[reader.SampleCount];
+        var provider = reader.ToSampleProvider();
+        var have = 0;
+        int read;
+        while (have < samples.Length && (read = provider.Read(samples, have, samples.Length - have)) > 0)
+        {
+            have += read;
+        }
+        return samples;
+    }
 }

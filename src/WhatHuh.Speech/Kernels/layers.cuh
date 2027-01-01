@@ -6,6 +6,7 @@
 // Must match UnaryOp in Kernels.cs.
 #define UNARY_COPY 0
 #define UNARY_SILU 1
+#define UNARY_GELU 2
 
 // Elementwise kernels: blocks stride over the values between them.
 #define FOR_EACH_VALUE(i, n) \
@@ -16,7 +17,7 @@ extern "C" __global__ void unary(const float* x, float* y, long long n, int op)
 {
     FOR_EACH_VALUE(i, n)
     {
-        y[i] = op == UNARY_SILU ? silu(x[i]) : x[i];
+        y[i] = op == UNARY_SILU ? silu(x[i]) : op == UNARY_GELU ? 0.5f * x[i] * erfcf(-0.70710678f * x[i]) : x[i];
     }
 }
 

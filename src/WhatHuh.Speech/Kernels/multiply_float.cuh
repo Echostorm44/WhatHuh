@@ -18,7 +18,7 @@ struct FloatArgs
     float alpha;
     int first_tile;          // the first row of tiles this launch covers, for more than one grid takes
     int height, width, channels, out_width;   // convolution: the input image, and the output's width
-    int packed;              // b is bfloat16
+    int type;                // b's
 };
 
 namespace float_tiles
@@ -59,7 +59,7 @@ __device__ __forceinline__ void run(const FloatArgs& g)
         {
             const int r = ty + 16 * i, row = block_row + r, column = block_col + r;
             sa[tx][r] = row >= M || k >= K ? 0.0f : CONV ? gather(g, row, k) : g.a[(long long)row * K + k];
-            sb[tx][r] = column >= N || k >= K ? 0.0f : load_float(g.b, (long long)column * K + k, g.packed ? TYPE_BF16 : TYPE_F32);
+            sb[tx][r] = column >= N || k >= K ? 0.0f : load_float(g.b, (long long)column * K + k, g.type);
         }
         __syncthreads();
 #pragma unroll

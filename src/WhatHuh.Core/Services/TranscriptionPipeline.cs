@@ -39,40 +39,30 @@ public class TranscriptionPipeline : IDisposable
             throw new InvalidOperationException(problem);
         }
 
-        var modelPath = DependencyChecker.GetWhisperModelPath(Options.AppPath, Options.Model.FileName);
-        if (!File.Exists(modelPath))
+        if (!Options.Model.IsDownloaded)
         {
-            await DependencyChecker.DownloadModelAsync(Options.AppPath, Options.Model, status, null, cancellationToken);
+            await DependencyChecker.DownloadModelAsync(Options.Model, status, null, cancellationToken);
         }
 
         cancellationToken.ThrowIfCancellationRequested();
 
         status?.Report($"Loading {Options.Model.DisplayName}...");
         Transcriber = Options.Model.Engine == SpeechEngine.Cohere
-            ? new CohereTranscriptionService(modelPath, Options.Language)
-            : new WhisperTranscriptionService(modelPath, Options.Model.EnumType, Options.Language, Options.BeamSize);
+            ? new CohereTranscriptionService(Options.Model.FilePath, Options.Language)
+            : new WhisperTranscriptionService(Options.Model.FilePath, Options.Model.Whisper!, Options.Language, Options.BeamSize);
         status?.Report($"Model loaded (Runtime: {Transcriber.Runtime})");
 
         if (Options.UseVad)
         {
-            var vadModelPath = DependencyChecker.GetSileroVadModelPath(
-                Options.AppPath);
-            if (!File.Exists(vadModelPath))
+            if (!DependencyChecker.IsSileroVadModelAvailable)
             {
-                status?.Report("Downloading Silero VAD model...");
-                var success = await DependencyChecker.DownloadSileroVadModelAsync(
-                    Options.AppPath);
-                if (!success)
-                {
-                    throw new InvalidOperationException(
-                        "Failed to download Silero VAD model");
-                }
+                await DependencyChecker.DownloadSileroVadModelAsync(status, null, cancellationToken);
             }
 
             cancellationToken.ThrowIfCancellationRequested();
 
             status?.Report("Loading VAD model...");
-            VadDetector = new SileroVadDetector(vadModelPath);
+            VadDetector = new SileroVadDetector(DependencyChecker.SileroVadModelPath);
         }
 
         status?.Report("Initialization complete");
