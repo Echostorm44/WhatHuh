@@ -16,6 +16,7 @@ WhatHuh comes from the frustration of there not being an easy way to get or crea
 - **CLI Support** - Spectre.Console-powered command line interface for scripting
 - **Whole-Recording Transcription** - Cuts the audio at quiet moments, so no dialogue is skipped and repetition loops can't spread
 - **Word-Accurate Timing** - Subtitles start when the first word is spoken
+- **Readable Subtitles** - Never more than two lines at a time, split where the speaker pauses
 - **Voice Activity Detection (VAD)** - Silero VAD helps remove text Whisper makes up over silence
 - **Multiple Whisper Backends** - Automatically uses CUDA, Vulkan, CoreML, OpenVINO, or CPU
 - **LLM Refinement** - Optional Ollama integration to clean up transcripts
@@ -48,7 +49,7 @@ WhatHuh comes from the frustration of there not being an easy way to get or crea
 | `--audio-filter` | | false | Filter noise from the audio first (usually less accurate) |
 | `--refine` | `-r` | false | Enable LLM refinement via Ollama |
 | `--llm-model` | | phi3:mini | LLM model for refinement |
-| `--beam-size` | `-b` | 5 | Beam size for decoding (higher = better quality, slower) |
+| `--beam-size` | `-b` | 1 | Whisper beam size. Above 1 is slower and was less accurate on most of the TV episodes tried |
 
 ### Setup Options
 

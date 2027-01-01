@@ -9,5 +9,5 @@ public class TranscriptionPipelineOptions
     public bool UseAudioFilter { get; set; } = false;
     public bool UseLlmRefinement { get; set; } = false;
     public string LlmModel { get; set; } = "phi3:mini";
-    public int BeamSize { get; set; } = 5;
+    public int BeamSize { get; set; } = 1;
 }

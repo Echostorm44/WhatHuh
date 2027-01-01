@@ -16,7 +16,7 @@ public class WhisperTranscriptionService : IDisposable
     private readonly bool HasWordTimes;
 
     // A word's time is when it begins, so the last one needs room to be said
-    private static readonly TimeSpan LastWordLength = TimeSpan.FromSeconds(0.6);
+    public static readonly TimeSpan LastWordLength = TimeSpan.FromSeconds(0.6);
 
     public static string LoadedRuntime { get; private set; } = "Unknown";
 
@@ -34,7 +34,7 @@ public class WhisperTranscriptionService : IDisposable
     }
 
     public WhisperTranscriptionService(string modelPath, GgmlType modelType, 
-        string language = "auto", int beamSize = 5)
+        string language = "auto", int beamSize = 1)
     {
         // Word times come from the model's own attention, which flash attention doesn't keep.
         var heads = GetAlignmentHeads(modelType);
@@ -69,6 +69,11 @@ public class WhisperTranscriptionService : IDisposable
         {
             builder.WithTokenTimestamps();
         }
+        if (BeamSize > 1 && 
+            builder.WithBeamSearchSamplingStrategy() is BeamSearchSamplingStrategyBuilder beamSearch)
+        {
+            beamSearch.WithBeamSize(BeamSize);
+        }
 
         using var processor = builder.Build();
 
@@ -100,7 +105,8 @@ public class WhisperTranscriptionService : IDisposable
                     Sequence = sequence++,
                     Start = start + offset,
                     End = end + offset,
-                    Text = result.Text
+                    Text = result.Text,
+                    Words = HasWordTimes ? GetWords(result, start, end, offset) : []
                 };
             }
 
@@ -153,6 +159,43 @@ public class WhisperTranscriptionService : IDisposable
 
         var end = TimeSpan.FromMilliseconds(last * 10) + LastWordLength;
         return (start, end < chunkLength ? end : chunkLength);
+    }
+
+    /// <summary>A token that starts with a space starts a word. Empty if that doesn't give back the text.</summary>
+    private static List<SpokenWord> GetWords(SegmentData result, TimeSpan start, TimeSpan end, TimeSpan offset)
+    {
+        var texts = result.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var times = new List<TimeSpan?>();
+        foreach (var token in result.Tokens)
+        {
+            if (token.Text == null || token.Text.StartsWith("[_") || token.Text.Length == 0)
+            {
+                continue;
+            }
+            if (times.Count == 0 || char.IsWhiteSpace(token.Text[0]))
+            {
+                times.Add(null);
+            }
+            if (times[^1] == null && token.DtwTimestamp >= 0 && IsSpoken(token.Text))
+            {
+                times[^1] = TimeSpan.FromMilliseconds(token.DtwTimestamp * 10);
+            }
+        }
+
+        if (times.Count != texts.Length)
+        {
+            return [];
+        }
+
+        var words = new List<SpokenWord>(texts.Length);
+        var previous = start;
+        for (int i = 0; i < texts.Length; i++)
+        {
+            var time = times[i] ?? previous;
+            previous = time < previous ? previous : time > end ? end : time;
+            words.Add(new SpokenWord(texts[i], previous + offset));
+        }
+        return words;
     }
 
     // Not punctuation, nor a marker such as [_TT_500]. Part of a character, as in Japanese, has no readable text.

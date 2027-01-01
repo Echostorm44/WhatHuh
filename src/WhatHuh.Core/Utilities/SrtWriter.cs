@@ -45,6 +45,10 @@ public static class SrtWriter
         }
     }
 
+    /// <summary>Whether the text fits on the two lines a viewer can comfortably read.</summary>
+    public static bool FitsOnScreen(string text) => 
+        text.Length <= MaxLineLength || WrapText(text, MaxLineLength).Count(c => c == '\n') < 2;
+
     private static string WrapText(string text, int maxLineLength)
     {
         if (string.IsNullOrEmpty(text))

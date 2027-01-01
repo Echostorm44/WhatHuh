@@ -69,8 +69,8 @@ public class Program
         
         var beamSizeOption = new Option<int>("--beam-size") 
         { 
-            Description = "Beam size for decoding (higher = better quality, slower)",
-            DefaultValueFactory = _ => 5 
+            Description = "Whisper beam size (above 1 is slower, and often less accurate)",
+            DefaultValueFactory = _ => 1 
         };
         beamSizeOption.Aliases.Add("-b");
 
@@ -195,7 +195,7 @@ public class Program
           --audio-filter          Filter noise from the audio first (usually less accurate)
           -r, --refine            Enable LLM refinement using Ollama
           --llm-model <model>     LLM model for refinement (default: phi3:mini)
-          -b, --beam-size <n>     Beam size for decoding (default: 5)
+          -b, --beam-size <n>     Whisper beam size, slower above 1 (default: 1)
         
         WHISPER MODELS:
           base        ~142 MB   Fast, good for clear audio

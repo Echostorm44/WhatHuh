@@ -38,7 +38,7 @@ public static partial class SubtitleCleaner
 
         foreach (var subtitle in subtitles)
         {
-            var text = CollapseLoops(subtitle.Text);
+            var (text, words) = CollapseLoops(subtitle.Text, subtitle.Words);
             var plain = Plain(text);
             if (plain.Length == 0)
             {
@@ -47,7 +47,8 @@ public static partial class SubtitleCleaner
 
             repeats = plain == previous ? repeats + 1 : 1;
             previous = plain;
-            if (repeats > MaxRepeats)
+            var isSameLineAgain = repeats > 1 && kept.Count > 0 && subtitle.Start <= kept[^1].Start;
+            if (repeats > MaxRepeats || isSameLineAgain)
             {
                 continue;
             }
@@ -58,18 +59,19 @@ public static partial class SubtitleCleaner
                 continue;
             }
 
-            kept.Add(new TranscriptionResult
+            kept.AddRange(SubtitleSplitter.Split(new TranscriptionResult
             {
-                Sequence = kept.Count + 1,
                 Start = subtitle.Start,
                 End = subtitle.End,
-                Text = text
-            });
+                Text = text,
+                Words = words
+            }));
         }
 
         for (int i = 0; i < kept.Count; i++)
         {
             var subtitle = kept[i];
+            subtitle.Sequence = i + 1;
             if (subtitle.End - subtitle.Start < MinDuration)
             {
                 subtitle.End = subtitle.Start + MinDuration;
@@ -84,20 +86,27 @@ public static partial class SubtitleCleaner
     }
 
     /// <summary>A phrase stuck on repeat, said once. Short runs such as "Ho, ho, ho, ho!" are left alone.</summary>
-    public static string CollapseLoops(string text)
+    private static (string Text, IReadOnlyList<SpokenWord> Words) CollapseLoops(
+        string text, IReadOnlyList<SpokenWord> spoken)
     {
         var words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         var plain = words.Select(Plain).ToArray();
         var kept = new List<string>(words.Length);
+        var times = new List<SpokenWord>(spoken.Count);
+        var hasTimes = spoken.Count == words.Length;
 
         for (int i = 0; i < words.Length;)
         {
             var (length, count) = FindLoop(plain, i);
             kept.AddRange(words.AsSpan(i, length));
+            if (hasTimes)
+            {
+                times.AddRange(spoken.Skip(i).Take(length));
+            }
             i += length * count;
         }
 
-        return string.Join(' ', kept);
+        return (string.Join(' ', kept), times);
     }
 
     private static (int Length, int Count) FindLoop(string[] words, int start)
