@@ -3,6 +3,7 @@ using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
 using WhatHuh.Core.Models;
 using Whisper.net;
+using Whisper.net.Ggml;
 using Whisper.net.LibraryLoader;
 
 namespace WhatHuh.Core.Services;
@@ -12,6 +13,11 @@ public class WhisperTranscriptionService : IDisposable
     private readonly WhisperFactory Factory;
     private readonly string Language;
     private readonly int BeamSize;
+    private readonly bool HasWordTimes;
+
+    // A word's time is when it begins, so the last one needs room to be said
+    private static readonly TimeSpan LastWordLength = TimeSpan.FromSeconds(0.6);
+
     public static string LoadedRuntime { get; private set; } = "Unknown";
 
     static WhisperTranscriptionService()
@@ -27,9 +33,18 @@ public class WhisperTranscriptionService : IDisposable
         ];
     }
 
-    public WhisperTranscriptionService(string modelPath, string language = "auto", int beamSize = 5)
+    public WhisperTranscriptionService(string modelPath, GgmlType modelType, 
+        string language = "auto", int beamSize = 5)
     {
-        Factory = WhisperFactory.FromPath(modelPath);
+        // Word times come from the model's own attention, which flash attention doesn't keep.
+        var heads = GetAlignmentHeads(modelType);
+        HasWordTimes = heads != WhisperAlignmentHeadsPreset.None;
+        Factory = WhisperFactory.FromPath(modelPath, new WhisperFactoryOptions
+        {
+            UseDtwTimeStamps = HasWordTimes,
+            HeadsPreset = heads,
+            UseFlashAttention = !HasWordTimes
+        });
         LoadedRuntime = RuntimeOptions.LoadedLibrary?.ToString() ?? "Unknown";
         Language = language;
         BeamSize = beamSize;
@@ -41,82 +56,109 @@ public class WhisperTranscriptionService : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    public async IAsyncEnumerable<TranscriptionResult> TranscribeAsync(
-        Stream audioStream,
-        IProgress<double>? progress = null,
-        [EnumeratorCancellation] CancellationToken cancellationToken = default)
-    {
-        var builder = Factory.CreateBuilder()
-            .WithLanguage(Language);
-
-        using var processor = builder.Build();
-
-        var sequence = 1;
-        var totalLength = audioStream.Length;
-
-        await foreach (var result in processor.ProcessAsync(audioStream, cancellationToken))
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            
-            yield return new TranscriptionResult
-            {
-                Sequence = sequence++,
-                Start = result.Start,
-                End = result.End,
-                Text = result.Text
-            };
-
-            if (totalLength > 0)
-            {
-                progress?.Report((double)audioStream.Position / totalLength);
-            }
-        }
-    }
-
-    public async IAsyncEnumerable<TranscriptionResult> TranscribeWithVadAsync(
+    public async IAsyncEnumerable<TranscriptionResult> TranscribeChunksAsync(
         string audioFilePath,
-        List<SpeechSegment> speechSegments,
+        List<SpeechSegment> chunks,
         IProgress<double>? progress = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         var builder = Factory.CreateBuilder()
             .WithLanguage(Language);
 
+        if (HasWordTimes)
+        {
+            builder.WithTokenTimestamps();
+        }
+
         using var processor = builder.Build();
 
         var sequence = 1;
-        var totalSegments = speechSegments.Count;
-        var processedSegments = 0;
+        var totalChunks = chunks.Count;
+        var processedChunks = 0;
 
-        foreach (var segment in speechSegments)
+        foreach (var chunk in chunks)
         {
             cancellationToken.ThrowIfCancellationRequested();
             
-            if (segment.StartSeconds == null || segment.EndSeconds == null)
+            if (chunk.StartSeconds == null || chunk.EndSeconds == null)
             {
                 continue;
             }
 
-            var segmentStream = await ExtractSegmentAsync(audioFilePath, 
-                segment.StartSeconds.Value, 
-                segment.EndSeconds.Value);
+            using var chunkStream = await ExtractSegmentAsync(audioFilePath, 
+                chunk.StartSeconds.Value, 
+                chunk.EndSeconds.Value);
 
-            await foreach (var result in processor.ProcessAsync(segmentStream, cancellationToken))
+            await foreach (var result in processor.ProcessAsync(chunkStream, cancellationToken))
             {
-                var offsetStart = TimeSpan.FromSeconds(segment.StartSeconds.Value);
+                var offset = TimeSpan.FromSeconds(chunk.StartSeconds.Value);
+                var (start, end) = HasWordTimes 
+                    ? GetSpokenTimes(result, TimeSpan.FromSeconds(chunk.EndSeconds.Value) - offset) 
+                    : (result.Start, result.End);
                 yield return new TranscriptionResult
                 {
                     Sequence = sequence++,
-                    Start = result.Start + offsetStart,
-                    End = result.End + offsetStart,
+                    Start = start + offset,
+                    End = end + offset,
                     Text = result.Text
                 };
             }
 
-            processedSegments++;
-            progress?.Report((double)processedSegments / totalSegments);
+            processedChunks++;
+            progress?.Report((double)processedChunks / totalChunks);
         }
     }
+
+    private static WhisperAlignmentHeadsPreset GetAlignmentHeads(GgmlType modelType) => modelType switch
+    {
+        GgmlType.Tiny => WhisperAlignmentHeadsPreset.Tiny,
+        GgmlType.TinyEn => WhisperAlignmentHeadsPreset.TinyEn,
+        GgmlType.Base => WhisperAlignmentHeadsPreset.Base,
+        GgmlType.BaseEn => WhisperAlignmentHeadsPreset.BaseEn,
+        GgmlType.Small => WhisperAlignmentHeadsPreset.Small,
+        GgmlType.SmallEn => WhisperAlignmentHeadsPreset.SmallEn,
+        GgmlType.Medium => WhisperAlignmentHeadsPreset.Medium,
+        GgmlType.MediumEn => WhisperAlignmentHeadsPreset.MediumEn,
+        GgmlType.LargeV1 => WhisperAlignmentHeadsPreset.LargeV1,
+        GgmlType.LargeV2 => WhisperAlignmentHeadsPreset.LargeV2,
+        GgmlType.LargeV3 => WhisperAlignmentHeadsPreset.LargeV3,
+        GgmlType.LargeV3Turbo => WhisperAlignmentHeadsPreset.LargeV3Turbo,
+        _ => WhisperAlignmentHeadsPreset.None
+    };
+
+    /// <summary>From the first word to the last. Whisper's own times can be seconds out in long audio.</summary>
+    private static (TimeSpan Start, TimeSpan End) GetSpokenTimes(SegmentData result, TimeSpan chunkLength)
+    {
+        long first = -1;
+        long last = -1;
+        foreach (var token in result.Tokens)
+        {
+            if (token.DtwTimestamp < 0 || !IsSpoken(token.Text))
+            {
+                continue;
+            }
+            if (first < 0)
+            {
+                first = token.DtwTimestamp;
+            }
+            last = Math.Max(last, token.DtwTimestamp);
+        }
+
+        // In hundredths of a second
+        var start = TimeSpan.FromMilliseconds(first * 10);
+        if (first < 0 || start >= chunkLength)
+        {
+            return (result.Start, result.End);
+        }
+
+        var end = TimeSpan.FromMilliseconds(last * 10) + LastWordLength;
+        return (start, end < chunkLength ? end : chunkLength);
+    }
+
+    // Not punctuation, nor a marker such as [_TT_500]. Part of a character, as in Japanese, has no readable text.
+    private static bool IsSpoken(string? text) =>
+        string.IsNullOrEmpty(text) || 
+        (!text.StartsWith("[_") && text.Any(c => char.IsLetterOrDigit(c) || c == '\uFFFD'));
 
     private static async Task<MemoryStream> ExtractSegmentAsync(
         string audioFilePath, float startSeconds, float endSeconds)

@@ -54,7 +54,7 @@ public class TranscriptionPipeline : IDisposable
 
         status?.Report("Loading Whisper model...");
         WhisperService = new WhisperTranscriptionService(whisperModelPath, 
-            Options.Language, Options.BeamSize);
+            Options.Model.EnumType, Options.Language, Options.BeamSize);
         status?.Report($"Whisper loaded (Runtime: {WhisperTranscriptionService.LoadedRuntime})");
 
         if (Options.UseVad)
@@ -123,8 +123,16 @@ public class TranscriptionPipeline : IDisposable
         {
             status?.Report($"Extracting audio: {shortName}");
             progress?.Report(0);
-            await AudioPreprocessor.ExtractAndPreprocessAudioAsync(videoPath, 
-                tempWavPath, null, progress, cancellationToken);
+            if (Options.UseAudioFilter)
+            {
+                await AudioPreprocessor.ExtractAndPreprocessAudioAsync(videoPath, 
+                    tempWavPath, null, progress, cancellationToken);
+            }
+            else
+            {
+                await AudioPreprocessor.ExtractRawAudioAsync(videoPath, 
+                    tempWavPath, null, progress, cancellationToken);
+            }
 
             List<SpeechSegment>? speechSegments = null;
             if (Options.UseVad && VadDetector != null)
@@ -140,23 +148,14 @@ public class TranscriptionPipeline : IDisposable
             progress?.Report(0);
             var results = new List<TranscriptionResult>();
 
-            if (speechSegments != null && speechSegments.Count > 0)
+            var chunks = AudioChunker.Split(tempWavPath, cancellationToken);
+            await foreach (var result in WhisperService.TranscribeChunksAsync(
+                tempWavPath, chunks, progress, cancellationToken))
             {
-                await foreach (var result in WhisperService.TranscribeWithVadAsync(
-                    tempWavPath, speechSegments, progress, cancellationToken))
-                {
-                    results.Add(result);
-                }
+                results.Add(result);
             }
-            else
-            {
-                await using var wavStream = File.OpenRead(tempWavPath);
-                await foreach (var result in WhisperService.TranscribeAsync(
-                    wavStream, progress, cancellationToken))
-                {
-                    results.Add(result);
-                }
-            }
+
+            results = SubtitleCleaner.Clean(results, speechSegments);
 
             if (Options.UseLlmRefinement && LlmService != null && 
                 results.Count > 0)

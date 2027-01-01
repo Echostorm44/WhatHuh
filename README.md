@@ -14,10 +14,12 @@ WhatHuh comes from the frustration of there not being an easy way to get or crea
 
 - **Cross-platform** - AvaloniaUI GUI works on Windows, macOS, and Linux
 - **CLI Support** - Spectre.Console-powered command line interface for scripting
-- **Voice Activity Detection (VAD)** - Silero VAD filters out silence to reduce hallucinations
+- **Whole-Recording Transcription** - Cuts the audio at quiet moments, so no dialogue is skipped and repetition loops can't spread
+- **Word-Accurate Timing** - Subtitles start when the first word is spoken
+- **Voice Activity Detection (VAD)** - Silero VAD helps remove text Whisper makes up over silence
 - **Multiple Whisper Backends** - Automatically uses CUDA, Vulkan, CoreML, OpenVINO, or CPU
 - **LLM Refinement** - Optional Ollama integration to clean up transcripts
-- **Advanced Audio Preprocessing** - FFmpeg filters for noise reduction and normalization
+- **Optional Audio Filter** - FFmpeg noise reduction and normalization (`--audio-filter`)
 - **Native AOT** - Self-contained executables with no runtime dependency
 
 ## Requirements
@@ -42,7 +44,8 @@ WhatHuh comes from the frustration of there not being an easy way to get or crea
 | `--output` | `-o` | (input).srt | Output SRT file path |
 | `--model` | `-m` | base | Whisper model size |
 | `--language` | `-l` | auto | Language code or 'auto' for detection |
-| `--no-vad` | `-n` | false | Disable Voice Activity Detection |
+| `--no-vad` | `-n` | false | Don't use voice detection to remove made-up text |
+| `--audio-filter` | | false | Filter noise from the audio first (usually less accurate) |
 | `--refine` | `-r` | false | Enable LLM refinement via Ollama |
 | `--llm-model` | | phi3:mini | LLM model for refinement |
 | `--beam-size` | `-b` | 5 | Beam size for decoding (higher = better quality, slower) |
@@ -115,10 +118,7 @@ Whisper.net automatically selects the best available runtime:
 
 ## Voice Activity Detection
 
-The Silero VAD integration filters out silence and non-speech audio before transcription. This:
-- Reduces Whisper hallucinations during silence
-- Speeds up processing by skipping non-speech segments
-- Improves overall transcription quality
+Whisper hears the whole recording, in pieces of up to 28 seconds cut at quiet moments. Silero VAD then checks the result: stock phrases Whisper tends to make up, such as "Thank you.", are removed where no speech was detected. Other lines are always kept, because voice detection can miss quiet or shouted dialogue.
 
 ## LLM Refinement (Optional)
 

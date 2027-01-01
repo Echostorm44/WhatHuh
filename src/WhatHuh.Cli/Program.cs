@@ -46,9 +46,14 @@ public class Program
         
         var noVadOption = new Option<bool>("--no-vad") 
         { 
-            Description = "Disable Voice Activity Detection"
+            Description = "Don't use voice detection to remove text made up over silence"
         };
         noVadOption.Aliases.Add("-n");
+        
+        var audioFilterOption = new Option<bool>("--audio-filter") 
+        { 
+            Description = "Filter noise from the audio first (usually less accurate)"
+        };
         
         var refineOption = new Option<bool>("--refine") 
         { 
@@ -76,6 +81,7 @@ public class Program
         transcribeCommand.Options.Add(modelOption);
         transcribeCommand.Options.Add(languageOption);
         transcribeCommand.Options.Add(noVadOption);
+        transcribeCommand.Options.Add(audioFilterOption);
         transcribeCommand.Options.Add(refineOption);
         transcribeCommand.Options.Add(llmModelOption);
         transcribeCommand.Options.Add(beamSizeOption);
@@ -88,11 +94,12 @@ public class Program
             var model = parseResult.GetValue(modelOption)!;
             var language = parseResult.GetValue(languageOption)!;
             var noVad = parseResult.GetValue(noVadOption);
+            var audioFilter = parseResult.GetValue(audioFilterOption);
             var refine = parseResult.GetValue(refineOption);
             var llmModel = parseResult.GetValue(llmModelOption)!;
             var beamSize = parseResult.GetValue(beamSizeOption);
             
-            await RunTranscribeAsync(input, output, model, language, noVad, refine, 
+            await RunTranscribeAsync(input, output, model, language, noVad, audioFilter, refine, 
                 llmModel, beamSize);
         });
 
@@ -184,7 +191,8 @@ public class Program
           -o, --output <path>     Output SRT file path (default: same as input)
           -m, --model <model>     Whisper model (default: base)
           -l, --language <lang>   Language code or 'auto' (default: auto)
-          -n, --no-vad            Disable Voice Activity Detection
+          -n, --no-vad            Don't use voice detection to remove made-up text
+          --audio-filter          Filter noise from the audio first (usually less accurate)
           -r, --refine            Enable LLM refinement using Ollama
           --llm-model <model>     LLM model for refinement (default: phi3:mini)
           -b, --beam-size <n>     Beam size for decoding (default: 5)
@@ -236,7 +244,7 @@ public class Program
     }
 
     private static async Task RunTranscribeAsync(string input, string? output, string model, 
-        string language, bool noVad, bool refine, string llmModel, int beamSize)
+        string language, bool noVad, bool audioFilter, bool refine, string llmModel, int beamSize)
     {
         var files = GetInputFiles(input);
 
@@ -260,6 +268,7 @@ public class Program
         Model = modelOpt,
         Language = language,
         UseVad = !noVad,
+        UseAudioFilter = audioFilter,
         UseLlmRefinement = refine,
         LlmModel = llmModel,
         BeamSize = beamSize
@@ -679,7 +688,8 @@ public class Program
             .Replace("_", "");
 
         return options.FirstOrDefault(o =>
-            o.DisplayName.ToLowerInvariant().Replace(" ", "").Replace("-", "") 
+            o.DisplayName.ToLowerInvariant().Replace(" ", "").Replace("-", "")
+                .Replace("englishonly", "en") 
                 == normalizedName ||
             o.FileName.ToLowerInvariant().Contains(normalizedName));
     }
