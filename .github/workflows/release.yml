@@ -48,13 +48,13 @@ jobs:
         echo "Generated version: $fullVersion"
     
     - name: Restore dependencies
-      run: dotnet restore
+      run: dotnet restore --locked-mode
     
     - name: Build CLI (AOT)
-      run: dotnet publish src/WhatHuh.Cli/WhatHuh.Cli.csproj -c Release -r win-x64 -o publish/cli
+      run: dotnet publish src/WhatHuh.Cli/WhatHuh.Cli.csproj -c Release -r win-x64 --no-restore -o publish/cli
     
     - name: Build GUI (AOT)
-      run: dotnet publish src/WhatHuh.Gui/WhatHuh.Gui.csproj -c Release -r win-x64 -o publish/gui
+      run: dotnet publish src/WhatHuh.Gui/WhatHuh.Gui.csproj -c Release -r win-x64 --no-restore -o publish/gui
     
     - name: Create CLI archive
       run: Compress-Archive -Path publish/cli/* -DestinationPath WhatHuh-CLI-win-x64.zip
@@ -69,14 +69,8 @@ jobs:
         git tag ${{ steps.version.outputs.tag }}
         git push origin ${{ steps.version.outputs.tag }}
     
+    # GitHub's own tool, which the runner comes with, so nobody else's code ever holds the token
     - name: Create Release
-      uses: softprops/action-gh-release@v2
-      with:
-        tag_name: ${{ steps.version.outputs.tag }}
-        name: Release ${{ steps.version.outputs.version }}
-        files: |
-          WhatHuh-CLI-win-x64.zip
-          WhatHuh-GUI-win-x64.zip
-        generate_release_notes: true
+      run: gh release create ${{ steps.version.outputs.tag }} WhatHuh-CLI-win-x64.zip WhatHuh-GUI-win-x64.zip --title "Release ${{ steps.version.outputs.version }}" --generate-notes --verify-tag
       env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

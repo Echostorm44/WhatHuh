@@ -1,0 +1,7 @@
+<Project>
+  <ItemGroup>
+    <!-- These come with the SDK, in its own version. Fixed here, or the locked packages would change with every SDK. -->
+    <KnownILCompilerPack Update="Microsoft.DotNet.ILCompiler" ILCompilerPackVersion="10.0.16" />
+    <KnownILLinkPack Update="Microsoft.NET.ILLink.Tasks" ILLinkPackVersion="10.0.16" />
+  </ItemGroup>
+</Project>

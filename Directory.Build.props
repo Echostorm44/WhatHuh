@@ -1,0 +1,8 @@
+<Project>
+  <PropertyGroup>
+    <!-- packages.lock.json records the hash of every package. CI restores in locked mode, which fails if one has changed. -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <!-- What's published, so that publishing needs nothing the lock files don't have. -->
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+  </PropertyGroup>
+</Project>

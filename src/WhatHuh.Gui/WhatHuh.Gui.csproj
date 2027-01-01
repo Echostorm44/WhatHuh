@@ -27,7 +27,6 @@
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.10" />
     <!-- Comes with Avalonia, which asks for a version with a security hole (GHSA-xrw6-gwf8-vvr9) -->
     <PackageReference Include="Tmds.DBus.Protocol" Version="0.21.3" />
-    <PackageReference Include="Avalonia.Diagnostics" Version="11.3.10" Condition="'$(Configuration)' == 'Debug'" />
   </ItemGroup>
 
   <ItemGroup>
