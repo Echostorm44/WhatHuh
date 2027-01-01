@@ -4,9 +4,9 @@
     "net10.0": {
       "MediaKernel.Core": {
         "type": "Direct",
-        "requested": "[0.2.0-alpha.2-local.38, )",
-        "resolved": "0.2.0-alpha.2-local.38",
-        "contentHash": "TyAoDmHOn+NEJhkKIFstuqMRjasFfqJg2jxZwVClvEqDtmhpuKSn/YF5MBq9F1wfwUbWAwr12XwIXcL5KIvFog==",
+        "requested": "[0.2.0-alpha.3, )",
+        "resolved": "0.2.0-alpha.3",
+        "contentHash": "I0yza6yFe2OGCTzfMpxR1Fl0iWwFegigQM4bdq95/YtVmMLiJ6uS+YfBzMxNKkoAMiIbhoBTAm0v4l9I/cAxSQ==",
         "dependencies": {
           "Echostorm.SharpImage": "1.0.20",
           "System.Security.Cryptography.ProtectedData": "9.0.4"
