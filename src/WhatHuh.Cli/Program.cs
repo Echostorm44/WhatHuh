@@ -9,6 +9,10 @@ namespace WhatHuh.Cli;
 
 public class Program
 {
+    // What scripts get back, besides 0 when everything worked
+    private const int Failed = 1;
+    private const int Cancelled = 130;
+
     private static CancellationTokenSource? Cts;
 
     public static async Task<int> Main(string[] args)
@@ -77,7 +81,7 @@ public class Program
             var noVad = parseResult.GetValue(noVadOption);
             var beamSize = parseResult.GetValue(beamSizeOption);
             
-            await RunTranscribeAsync(input, output, model, language, noVad, beamSize);
+            return await RunTranscribeAsync(input, output, model, language, noVad, beamSize);
         });
 
         var vadOption = new Option<bool>("--vad") 
@@ -110,7 +114,7 @@ public class Program
             var whisper = parseResult.GetValue(whisperOption);
             var all = parseResult.GetValue(allOption);
             
-            await RunSetupAsync(vad, whisper, all);
+            return await RunSetupAsync(vad, whisper, all);
         });
 
         var infoCommand = new Command("info", "Display system and configuration information");
@@ -200,7 +204,7 @@ public class Program
         """;
     }
 
-    private static async Task RunTranscribeAsync(string input, string? output, string model, 
+    private static async Task<int> RunTranscribeAsync(string input, string? output, string model, 
         string language, bool noVad, int beamSize)
     {
         var files = GetInputFiles(input);
@@ -208,7 +212,7 @@ public class Program
     if (files.Count == 0)
     {
         AnsiConsole.MarkupLine("[red]No matching files found.[/]");
-        return;
+        return Failed;
     }
 
     var modelOpt = GetModelOption(model);
@@ -216,7 +220,7 @@ public class Program
     {
         AnsiConsole.MarkupLine($"[red]Unknown model: {model}[/]");
         ShowAvailableModels();
-        return;
+        return Failed;
     }
 
     var options = new TranscriptionPipelineOptions
@@ -341,11 +345,13 @@ public class Program
         }
 
         AnsiConsole.Write(new Rule("[green]All files processed successfully![/]").RuleStyle("green"));
+        return 0;
         }
         catch (OperationCanceledException)
         {
             AnsiConsole.WriteLine();
             AnsiConsole.Write(new Rule("[yellow]Operation cancelled[/]").RuleStyle("yellow"));
+            return Cancelled;
         }
         catch (Exception ex)
         {
@@ -355,6 +361,7 @@ public class Program
                 AnsiConsole.MarkupLine($"[grey]  Inner: {ex.InnerException.Message.EscapeMarkup()}[/]");
             }
             AnsiConsole.MarkupLine($"[grey]  Type: {ex.GetType().Name}[/]");
+            return Failed;
         }
     }
 
@@ -368,11 +375,12 @@ public class Program
         task.Value = task.MaxValue;
     }
 
-    private static async Task RunSetupAsync(bool vad, string? whisper, 
+    private static async Task<int> RunSetupAsync(bool vad, string? whisper, 
         bool all)
     {
     AnsiConsole.Write(new Rule("[cyan]WhatHuh Setup[/]").RuleStyle("grey"));
     AnsiConsole.WriteLine();
+    var failed = false;
 
     if (all || vad)
     {
@@ -408,6 +416,10 @@ public class Program
             {
                 AnsiConsole.MarkupLine("[green]✓[/] Silero VAD model downloaded");
             }
+            else
+            {
+                failed = true;
+            }
         }
     }
 
@@ -419,6 +431,7 @@ public class Program
         {
             AnsiConsole.MarkupLine($"[red]✗[/] Unknown model: {modelName}");
             ShowAvailableModels();
+            failed = true;
         }
         else
         {
@@ -452,12 +465,23 @@ public class Program
                     AnsiConsole.MarkupLine($"[green]✓[/] " +
                         $"{modelOpt.DisplayName} downloaded");
                 }
+                else
+                {
+                    failed = true;
+                }
             }
         }
     }
 
         AnsiConsole.WriteLine();
+        if (failed)
+        {
+            AnsiConsole.MarkupLine("[red]Setup didn't finish.[/]");
+            return Failed;
+        }
+
         AnsiConsole.MarkupLine("[green]Setup complete![/]");
+        return 0;
     }
 
     private static void RunInfo()
