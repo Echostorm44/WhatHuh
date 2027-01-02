@@ -6,9 +6,7 @@ So if you have older movies or tv shows that are impossible to get subtitles for
 
 WhatHuh comes from the frustration of there not being an easy way to get or create subs so that I can still enjoy watching things despite my hearing loss.
 
-<img width="1310" height="585" alt="image" src="https://github.com/user-attachments/assets/3b41b37e-43b6-4b94-a481-4c0e60f6153b" />
-
-<img width="1504" height="1127" alt="image" src="https://github.com/user-attachments/assets/9cfd7da8-a8e4-4a7b-8a84-689847fbe63b" />
+![The WhatHuh window](docs/gui.png)
 
 ## Features
 
@@ -25,22 +23,34 @@ WhatHuh comes from the frustration of there not being an easy way to get or crea
 ## Requirements
 
 - **Windows** and an **NVIDIA RTX 30 series** GPU or newer, with an up-to-date driver
+- An internet connection the first time you use a model, to download it
+
+FFmpeg, Python, Ollama and the CUDA toolkit aren't needed.
+
+## Getting Started
+
+1. Download the GUI or the CLI from [Releases](https://github.com/Echostorm44/WhatHuh/releases) and unzip it.
+2. In the GUI, drop in video files or browse for a file or folder.
+3. Choose **Cohere Transcribe 2** if it knows the language, or **Large v3** if it doesn't.
+4. Click **Engage!** The subtitles are saved next to each video, with the same name and the extension `.srt`. A file already there with that name is replaced.
 
 ## CLI Usage
+
+The program is `WhatHuh.Cli.exe`. The examples call it `whathuh` for short.
 
 ### Commands
 
 | Command | Alias | Description |
 |---------|-------|-------------|
 | `transcribe <input>` | `-t` | Transcribe video files to SRT subtitles |
-| `setup` | `-s` | Download and configure dependencies |
+| `setup` | `-s` | Download models ahead of time |
 | `info` | `-i` | Display system and configuration info |
 
 ### Transcribe Options
 
 | Option | Alias | Default | Description |
 |--------|-------|---------|-------------|
-| `--output` | `-o` | (input).srt | Output SRT file path |
+| `--output` | `-o` | (input).srt | Output SRT file path, for a single input file |
 | `--model` | `-m` | base | Speech model (see below) |
 | `--language` | `-l` | auto | Language code or 'auto' for detection |
 | `--no-vad` | `-n` | false | Don't use voice detection to remove made-up text |
@@ -50,9 +60,9 @@ WhatHuh comes from the frustration of there not being an easy way to get or crea
 
 | Option | Alias | Description |
 |--------|-------|-------------|
-| `--all` | `-a` | Setup all dependencies |
+| `--all` | `-a` | Download Silero VAD and a speech model: Base, or the one given with `--whisper` |
 | `--vad` | `-v` | Download Silero VAD model |
-| `--whisper` | `-w` | Download specified speech model |
+| `--whisper` | `-w` | Download the given speech model, Cohere included |
 
 ### Examples
 
@@ -75,8 +85,8 @@ whathuh -t "C:\Videos" -m medium
 # Transcribe MKV files in English with large-v3 model
 whathuh -t *.mkv -m large-v3 -l en
 
-# Setup all dependencies
-whathuh -s -a
+# Download Silero VAD and Cohere ahead of time
+whathuh -s -a -w cohere
 
 # Download large-v3 model
 whathuh -s -w large-v3
@@ -84,6 +94,22 @@ whathuh -s -w large-v3
 # Show system info
 whathuh -i
 ```
+
+### Exit Codes
+
+| Code | Meaning |
+|------|---------|
+| 0 | Everything worked |
+| 1 | Something failed, such as a file that can't be read, an unknown model or a failed download |
+| 130 | Cancelled with Ctrl+C |
+
+When several files are given, the first one that fails stops the run. Subtitles already made are kept.
+
+## Video and Audio Files
+
+Folders are searched, subfolders included, for MP4, MKV, AVI, MOV, WMV, WEBM and FLV files. Other files can be given by name.
+
+If a file has several soundtracks, WhatHuh uses its default one. If that can't be read, it tries the others in the same language and tells you so. If part of the sound is missing, as in an unfinished download, it makes subtitles for the rest and warns you.
 
 ## Speech Models
 
@@ -96,6 +122,7 @@ They're kept in `%LOCALAPPDATA%\WhatHuh\models`, which the GUI and CLI share. A 
 | Base | 290 MB | Fast and surprisingly accurate for most use cases |
 | Small | 970 MB | Better accuracy |
 | Medium | 3.1 GB | High accuracy |
+| Large-v1, Large-v2 | 6.2 GB | Older versions of Large |
 | Large-v3 | 3.1 GB | The best of Whisper, 100 languages |
 | Cohere | 4.3 GB | Best accuracy and word timing, 14 languages |
 
@@ -116,6 +143,8 @@ The model hears the whole recording, in pieces of up to 28 seconds cut at quiet 
 
 ## Building from Source
 
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download). Publishing the native executables also needs the **Desktop development with C++** workload of Visual Studio.
+
 ```bash
 # Clone the repository
 git clone https://github.com/Echostorm44/WhatHuh.git
@@ -129,7 +158,13 @@ dotnet run --project src/WhatHuh.Gui
 
 # Run CLI
 dotnet run --project src/WhatHuh.Cli -- --help
+
+# Publish the native executables
+dotnet publish src/WhatHuh.Gui -c Release -r win-x64 -o publish/gui
+dotnet publish src/WhatHuh.Cli -c Release -r win-x64 -o publish/cli
 ```
+
+The packages are locked by hash in the `packages.lock.json` files. After changing one, run `dotnet restore --force-evaluate` and commit the lock files too.
 
 ## Credits
 
